@@ -180,8 +180,8 @@ together.
   proves nothing: it accepts any lockfile that plain npm wrote, second TypeScript included. And
   putting the override back followed by `npm install` does not undo the removal, because npm
   does not apply an override to packages that are already in the lockfile. To undo it, restore
-  both files from git (`git checkout -- package.json package-lock.json`), then run `npm ci` so
-  that `node_modules` matches the lockfile again.
+  both files from git (`git checkout HEAD -- package.json package-lock.json`), then run `npm ci`
+  so that `node_modules` matches the lockfile again.
 
 ## Pull Request Checklist
 
