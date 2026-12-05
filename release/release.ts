@@ -16,24 +16,14 @@ import path from 'node:path'
 import { isNormalizedError, noThrow } from '../utilities/no-throw'
 
 import {
-  assertChangelogEntryAdded,
-  assertOlderEntriesKept,
   cleanReleaseNotes,
-  findFootnoteHazard,
-  findNotesHazards,
   getRepositoryUrl,
   insertChangelogEntry,
-  readEntryNotes,
   renderChangelogEntry,
   resolveNextVersion,
 } from './changelog'
-import { findRenderingHazards } from './markdown'
-import {
-  describeNotesProblems,
-  findNotesProblems,
-  getReleaseLevel,
-  readNotesRules,
-} from './notes-rules'
+import { renderNotes } from './notes-model'
+import { describeNotesProblems, getReleaseLevel, readNotes, readNotesRules } from './notes-rules'
 import { compareWithPublishedPackage, isSamePackage } from './package-diff'
 import {
   createWorkspace,
@@ -66,6 +56,60 @@ const DRY_RUN_OPTION = '--dry-run'
 
 /** What says what goes in the release notes, and when a release is worth making. */
 export const GUIDELINES_PATH = 'docs/release-notes-guidelines.md'
+
+/**
+ * Check whether two contents of a file are the same, whatever their line endings and the
+ * blank lines they end with.
+ *
+ * @param first - A content of the file.
+ * @param second - Another one.
+ *
+ * @returns `true` if they have the same lines.
+ */
+const isSameContent = (first: string, second: string): boolean =>
+  first.replaceAll('\r\n', '\n').trimEnd() === second.replaceAll('\r\n', '\n').trimEnd()
+
+/**
+ * Check that prettier leaves the changelog as the release writes it.
+ *
+ * @param changelog - The changelog with the entry of the release, as the release writes it.
+ * @param formattedChangelog - The same, formatted with prettier.
+ * @param isPreviousFormatted - Tells whether the changelog was formatted before the release.
+ *
+ * @throws If prettier changes the changelog: because it was not formatted before the release,
+ *   or because prettier writes the entry in another way, which is said with the first line
+ *   that differs.
+ */
+const assertChangelogKept = (
+  changelog: string,
+  formattedChangelog: string,
+  isPreviousFormatted: () => boolean
+): void => {
+  if (isSameContent(changelog, formattedChangelog)) {
+    return
+  }
+  if (!isPreviousFormatted()) {
+    throw new Error(
+      '🚨 CHANGELOG.md is not formatted with prettier, so the release cannot tell what ' +
+        'prettier would change in its entry. Run `npx prettier --write CHANGELOG.md`, commit ' +
+        'the result, then release.'
+    )
+  }
+  const lines = changelog.replaceAll('\r\n', '\n').split('\n')
+  const formattedLines = formattedChangelog.replaceAll('\r\n', '\n').split('\n')
+  const differingIndex = lines.findIndex((line, lineIndex) => line !== formattedLines.at(lineIndex))
+  // Without a line that differs, prettier writes more lines than the release does.
+  const index = differingIndex === -1 ? lines.length : differingIndex
+  throw new Error(
+    '🚨 prettier would not leave the entry of this release as it is written in CHANGELOG.md ' +
+      `(line ${String(index + 1)} of the file).\n` +
+      `   The release writes: ${lines.at(index) ?? ''}\n` +
+      `   prettier writes:    ${formattedLines.at(index) ?? ''}\n` +
+      '   If the line is in a code block, prettier is formatting the code of the changelog: ' +
+      'turn that off for CHANGELOG.md in its configuration ("embeddedLanguageFormatting": ' +
+      '"off"). Otherwise, write that line of the notes more plainly.'
+  )
+}
 
 /**
  * The variables npm sets when it is given `--dry-run` itself, or the likely typo `--dryrun`
@@ -361,46 +405,22 @@ export const release = (options: ReleaseOptions): string => {
   const tag = `v${version}`
   const previousTag = `v${currentVersion}`
 
-  // The form of the notes, by the rules of the repository when it has some.
+  // The notes are read into their model, by the rules of the repository when it has some:
+  // what cannot be read, or does not follow the rules, stops the release before anything else.
   const cleanNotes = cleanReleaseNotes(options.notes)
-  const notesHazards = findNotesHazards(cleanNotes)
-  // What the notes would do to the changelog: their code blocks, then what they contain.
-  // After a block that is not right, the rest may have been read as code, and is said so.
-  const hazardMessage = [
-    ...(notesHazards.codeBlock === undefined
-      ? []
-      : [
-          `${notesHazards.codeBlock}\n   What comes after a code block that is not right may ` +
-            'have been read as code: more can show once it is corrected.',
-        ]),
-    ...(notesHazards.content === undefined ? [] : [notesHazards.content]),
-  ].join('\n\n')
-  const notesRules = readNotesRules(directoryPath)
-  if (notesRules !== undefined) {
-    const notesContext = { version, level: getReleaseLevel(currentVersion, version) }
-    // A line that has to go for what it would do to the changelog is not also reported for
-    // its form.
-    const notesProblems = findNotesProblems(cleanNotes, notesRules, notesContext).filter(
-      (problem) =>
-        // What the repository forbids is said in any case: it is another thing to correct.
-        notesRules.forbidden.some((forbidden) => problem.message.startsWith(forbidden.reason)) ||
-        // What the rules say of a code block is left out when its blocks are already refused:
-        // they were read differently there.
-        (!hazardMessage.includes(`line ${String(problem.lineNumber ?? 0)}: ${problem.line}`) &&
-          (notesHazards.codeBlock === undefined || !problem.message.includes('code block')))
-    )
-    if (notesProblems.length > 0) {
-      // With what the notes would do to the changelog, so that one run says everything there
-      // is to correct.
-      throw new Error(
-        (hazardMessage === '' ? '' : `${hazardMessage}\n\n`) +
-          `${describeNotesProblems(notesProblems, notesRules, notesContext)}\n\n` +
-          `   What the notes should say is in ${GUIDELINES_PATH}.`
-      )
-    }
+  if (cleanNotes === '') {
+    throw new Error('🚨 the release notes are empty')
   }
-  if (hazardMessage !== '') {
-    throw new Error(hazardMessage)
+  const notesRules = readNotesRules(directoryPath)
+  const notesContext = { version, level: getReleaseLevel(currentVersion, version) }
+  const notesReading = readNotes(cleanNotes, notesRules, notesContext)
+  if (notesReading.problems.length > 0) {
+    throw new Error(
+      describeNotesProblems(notesReading.problems, notesRules, notesContext) +
+        (notesRules === undefined
+          ? ''
+          : `\n\n   What the notes should say is in ${GUIDELINES_PATH}.`)
+    )
   }
   log(
     `📦 Releasing ${currentVersion} → ${version}${isDryRun ? ' (dry run: nothing is changed)' : ''}`
@@ -422,26 +442,19 @@ export const release = (options: ReleaseOptions): string => {
     )
   }
 
+  // The entry is written from the model, not copied from the notes: it has the sections, the
+  // items and the code blocks that were read, and every other character as text.
   const entry = renderChangelogEntry({
     version,
     previousVersion: currentVersion,
     date: options.date.toISOString().slice(0, 10),
     repositoryUrl,
-    notes: options.notes,
+    notes: renderNotes(notesReading.notes),
   })
   const changelogPath = path.join(directoryPath, 'CHANGELOG.md')
   const previousChangelog = readFileSync(changelogPath, 'utf8')
-  const footnoteHazard = findFootnoteHazard(cleanNotes, previousChangelog)
-  if (footnoteHazard !== undefined) {
-    throw new Error(footnoteHazard)
-  }
   // Computed before anything is changed: this fails if the version already has an entry.
   const changelog = insertChangelogEntry(previousChangelog, version, entry)
-  // In a dry run too: what the notes would do to the entries that are there, as they are
-  // given and as prettier will format the file. The second is checked again on the file that
-  // is committed; here it tells a dry run, and a release before its build, what that would
-  // refuse.
-  assertOlderEntriesKept(previousChangelog, changelog)
   /**
    * Format a changelog as prettier would, without writing it.
    *
@@ -471,49 +484,12 @@ export const release = (options: ReleaseOptions): string => {
     }
     return formatted.output
   }
-  const formattedChangelog = formatChangelog(changelog)
-  const formattedCheck = noThrow(() => {
-    assertChangelogEntryAdded(previousChangelog, formattedChangelog, version)
-  })
-  // How Markdown reads the notes, as they are written and as they are formatted, and renders
-  // the changelog with them, by the rules GitHub follows. What it says of the notes
-  // themselves comes first: it names a line, which the comparison of the formatted file
-  // cannot.
-  const renderingHazards = findRenderingHazards(
-    workspace,
-    cleanNotes,
-    readEntryNotes(formattedChangelog, version),
-    previousChangelog,
-    [changelog, formattedChangelog]
+  // In a dry run too: prettier formats the file before it is committed, and has to leave
+  // it as the release writes it. That is all there is to check: nothing in the entry is
+  // read by prettier, or by GitHub, in another way than it was written.
+  assertChangelogKept(changelog, formatChangelog(changelog), () =>
+    isSameContent(previousChangelog, formatChangelog(previousChangelog))
   )
-  if (renderingHazards.notes !== undefined) {
-    throw new Error(renderingHazards.notes)
-  }
-  if (isNormalizedError(formattedCheck)) {
-    // The notes were fine as they are written: either the file was not formatted, and
-    // formatting it changes the older entries whatever the notes are, or prettier reads
-    // something in the notes in its own way.
-    if (
-      formatChangelog(previousChangelog).trimEnd() !==
-      previousChangelog.replaceAll('\r\n', '\n').trimEnd()
-    ) {
-      throw new Error(
-        '🚨 CHANGELOG.md is not formatted with prettier, so the release cannot tell what its ' +
-          'notes would change in it. Run `npx prettier --write CHANGELOG.md`, commit the ' +
-          'result, then release.'
-      )
-    }
-    throw new Error(
-      '🚨 once CHANGELOG.md is formatted with prettier, the release notes would change its ' +
-        'older entries, or would not be read as one entry: prettier reads something in them ' +
-        'in its own way (a line of "$$" opens a block of mathematics, a code block can end ' +
-        'on another line than it seems to). Write that part of the notes more plainly.\n' +
-        `   What the check said: ${formattedCheck.message}`
-    )
-  }
-  if (renderingHazards.page !== undefined) {
-    throw new Error(renderingHazards.page)
-  }
 
   // The full gate (lint, compile, tests, package checks), before anything is committed.
   execute('npm', ['run', 'build'])
@@ -551,7 +527,7 @@ export const release = (options: ReleaseOptions): string => {
     execute('npx', ['--no-install', 'prettier', '--write', 'CHANGELOG.md'])
     if (!isDryRun) {
       // The file as it will be committed: prettier formatted it as a whole.
-      assertChangelogEntryAdded(previousChangelog, readFileSync(changelogPath, 'utf8'), version)
+      assertChangelogKept(changelog, readFileSync(changelogPath, 'utf8'), () => true)
     }
     execute('git', ['add', ...RELEASE_FILES])
     // The pre-commit hook is the build, which just ran: only the version and the changelog

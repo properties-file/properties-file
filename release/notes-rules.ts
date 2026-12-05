@@ -1,8 +1,14 @@
 /**
- * The rules release notes have to follow, and what checks them. The rules are those of the
- * repository, not of this tool: they are read from `release.config.json` (see
- * {@link readNotesRules}), which says which sections the notes can have and in which order,
- * what must not appear in them, and gives an example to show when they are not followed.
+ * What reads release notes, and the rules they have to follow.
+ *
+ * Release notes are read into a model (see ./notes-model.ts): sections, list items, their
+ * text and their code blocks. A line that is none of these is refused, with what to write
+ * instead; nothing of the notes is copied into the changelog as it is.
+ *
+ * The rules are those of the repository, not of this tool: they are read from
+ * `release.config.json` (see {@link readNotesRules}), which says which sections the notes
+ * can have and in which order, what must not appear in them, and gives an example to show
+ * when they are not followed.
  *
  * Only the form is checked. What the notes say, and whether it is true, is for whoever writes
  * them (see `docs/release-notes-guidelines.md`).
@@ -12,12 +18,9 @@ import path from 'node:path'
 
 import { isNormalizedError, noThrow } from '../utilities/no-throw'
 
-import {
-  BYTE_ORDER_MARK,
-  findNotesHazards,
-  readCodeBlockLines,
-  REGEX_INLINE_CODE,
-} from './changelog'
+import { BYTE_ORDER_MARK } from './changelog'
+
+import type { Item, Notes, Section } from './notes-model'
 
 /** The file the rules are read from, at the root of the repository. */
 const CONFIG_FILE_NAME = 'release.config.json'
@@ -57,11 +60,24 @@ const REGEX_HEADING_CLOSING = /\s+#+\s*$/
  */
 const REGEX_UNDERLINE = /^\s*(?:=+\s*|-{2}\s*|(?:-[\t ]*){3,}|(?:\*[\t ]*){3,}|(?:_[\t ]*){3,})$/
 
-/** Matches a line Markdown reads as a heading inside a list item: one after a list marker. */
-const REGEX_ITEM_HEADING = /^[\t ]*(?:(?:[-*+]|\d+[.)])[\t ]+)+#{1,6}(?:[\t ]|$)/
+/** Matches inline code, between as many backticks as it starts with. */
+const REGEX_INLINE_CODE = /(?<fence>`+).*?\k<fence>/g
 
-/** Matches a line that makes a heading of the line of text above it. */
-const REGEX_HEADING_UNDERLINE = /^(?:=+|-{2,})\s*$/
+/** Matches the line that opens a code block, capturing its marks and what follows them. */
+const REGEX_CODE_OPENING = /^(?<marks>`{3,}|~{3,})(?<language>(?:[^`~][^`]*)?)$/
+
+/** Matches the name of the language of a code block: one word, or nothing. */
+const REGEX_CODE_LANGUAGE = /^[\w#+.-]*$/
+
+/** Matches the line that closes a code block: marks alone. */
+const REGEX_CODE_CLOSING = /^(?:`{3,}|~{3,})$/
+
+/** Matches a line that would make a table of the lines around it: `| --- | :-: |`. */
+const REGEX_TABLE_LINE = /^(?=.*-)(?=.*[|:])[\t |:-]+$/
+
+/** Notes in the expected form, for a repository that has no rules of its own. */
+const FREE_FORM_EXAMPLE =
+  '### Bug Fixes\n\n- **Short name of the fix.** What was wrong, and what happens now.\n'
 
 /** Matches what a heading can end with that is not part of its title. */
 const REGEX_HEADING_ENDING = /[\s:.]+$/
@@ -123,7 +139,15 @@ export type NotesContext = {
   level: ReleaseLevel | undefined
 }
 
-/** A rule the notes do not follow. */
+/** What reading release notes gives. */
+export type NotesReading = {
+  /** The notes, as far as they could be read. */
+  notes: Notes
+  /** What is wrong with them, in the order of their lines. Empty when they can be used. */
+  problems: NotesProblem[]
+}
+
+/** Something the notes have that cannot be read, or a rule they do not follow. */
 export type NotesProblem = {
   /** The number of the line the problem is on (1 for the first), or `undefined` for the notes as a whole. */
   lineNumber: number | undefined
@@ -177,24 +201,92 @@ const compileForbiddenPattern = (forbidden: ForbiddenPattern): RegExp =>
 const collapseSpaces = (text: string): string => text.trim().replaceAll(/\s+/g, ' ')
 
 /**
- * Find every rule that release notes do not follow.
+ * Find a control character in a line: one that does not show and is not a tab.
  *
- * @param notes - The release notes, with Unix line endings.
- * @param rules - The rules of the repository.
+ * @param line - A line of release notes.
+ *
+ * @returns The first such character, or `undefined`.
+ */
+const findControlCharacter = (line: string): string | undefined => {
+  for (const character of line) {
+    const codePoint = character.codePointAt(0) ?? 0
+    if (
+      codePoint === 127 ||
+      codePoint === 0x85 ||
+      codePoint === 0x20_28 ||
+      codePoint === 0x20_29 ||
+      (character !== '\t' && codePoint < 32)
+    ) {
+      return character
+    }
+  }
+  return undefined
+}
+
+/**
+ * Write the indentation of a line with spaces, a tab going to the next multiple of four.
+ *
+ * @param line - A line of release notes, as it is written.
+ *
+ * @returns The line, with spaces for the tabs it starts with.
+ */
+const expandIndentation = (line: string): string => {
+  const indentation = /^[\t ]*/.exec(line)?.[0] ?? ''
+  let width = 0
+  for (const character of indentation) {
+    width += character === '\t' ? 4 - (width % 4) : 1
+  }
+  return `${' '.repeat(width)}${line.slice(indentation.length)}`
+}
+
+/**
+ * Make the rules of a repository that has none: the sections are those the notes have.
+ *
+ * @param lines - The lines of the notes.
+ *
+ * @returns Rules that every heading of the notes follows, and that forbid nothing.
+ */
+const readFreeFormRules = (lines: string[]): NotesRules => ({
+  sections: [
+    ...new Set(
+      lines.flatMap((line) => {
+        const title = /^###\s+(?<title>\S.*)$/.exec(line)?.groups?.title
+        return title === undefined ? [] : title.replace(REGEX_HEADING_CLOSING, '').trim()
+      })
+    ),
+  ],
+  forbidden: [],
+  example: FREE_FORM_EXAMPLE,
+})
+
+/**
+ * Read release notes into their model, and find everything that cannot be read or does not
+ * follow the rules.
+ *
+ * @param text - The release notes, with Unix line endings.
+ * @param repositoryRules - The rules of the repository, or `undefined` when it has none: the
+ *   notes then only have to be in the form the model has.
  * @param context - The release the notes are for.
  *
- * @returns The problems, in the order of the lines they are on; those about the notes as a
- *   whole come last. Empty when the notes follow the rules.
+ * @returns The notes, and the problems in the order of the lines they are on; those about
+ *   the notes as a whole come last. Without a problem, the notes can be written.
  */
-export const findNotesProblems = (
-  notes: string,
-  rules: NotesRules,
+export const readNotes = (
+  text: string,
+  repositoryRules: NotesRules | undefined,
   context: NotesContext
-): NotesProblem[] => {
+): NotesReading => {
+  const notes: Notes = { sections: [] }
+  const isFreeForm = repositoryRules === undefined
   const problems: NotesProblem[] = []
-  const lines = notes.split('\n')
-  const codeBlockLines = readCodeBlockLines(lines)
-  const headingList = rules.sections.map((section) => `"### ${section}"`).join(', ')
+  const lines = text.split('\n')
+  const rules = repositoryRules ?? readFreeFormRules(lines)
+  // The lines as they are indented, whatever they are indented with.
+  const structureLines = lines.map((line) => expandIndentation(line))
+  const headingList =
+    rules.sections.length === 0
+      ? '"### Title"'
+      : rules.sections.map((section) => `"### ${section}"`).join(', ')
   const forbiddenPatterns = rules.forbidden.map((forbidden) => ({
     expression: compileForbiddenPattern(forbidden),
     reason: forbidden.reason,
@@ -222,6 +314,8 @@ export const findNotesProblems = (
         hasProblem: boolean
         // What was said of its heading because of the kind of release.
         levelProblems: NotesProblem[]
+        // What the section is in the notes that are read.
+        node: Section
       }
     | undefined
   // What the lines seen so far say about the notes as a whole.
@@ -231,8 +325,38 @@ export const findNotesProblems = (
     sectionLineNumbers: new Map<number, number>(),
     hasBreakingSection: false,
     hasTextBeforeSections: false,
-    // The line that underlines the last heading written in that way.
-    underlineIndex: -1,
+  }
+  // The items the current line can belong to: the last item of the section and those it is
+  // under, each with the indentation of its "- ".
+  const openItems: { item: Item; indentation: number }[] = []
+  // The paragraph the current line would continue: no blank line came since its last line.
+  let openText: { item: Item; lines: string[] } | undefined
+  // The code block the current line is in.
+  let openCode:
+    | {
+        lines: string[]
+        indentation: number
+        marks: string
+        lineNumber: number
+        line: string
+        // What was said of its lines, which is taken back if the block is never closed.
+        problems: NotesProblem[]
+      }
+    | undefined
+
+  /**
+   * Start a section of the notes.
+   *
+   * @param title - Its title, or an empty string for items that are under no heading.
+   *
+   * @returns The section, which the items that follow go into.
+   */
+  const startSection = (title: string): Section => {
+    const node: Section = { title, items: [] }
+    notes.sections.push(node)
+    openItems.length = 0
+    openText = undefined
+    return node
   }
   const allowedHeadings = `The only headings the notes can have are ${headingList}`
 
@@ -380,13 +504,11 @@ export const findNotesProblems = (
    * @param line - The heading, as it is written.
    * @param heading - What the line has of a heading: its indentation, its level marker and
    *   its title, or `undefined` when it has no space after its marker.
-   * @param isUnderlined - Whether the line is a heading by the line under it, not by a marker.
    */
   const checkHeading = (
     lineNumber: number,
     line: string,
-    heading: Record<string, string | undefined> | undefined,
-    isUnderlined = false
+    heading: Record<string, string | undefined> | undefined
   ): void => {
     const title = (heading?.title ?? '').replace(REGEX_HEADING_CLOSING, '').trim()
     const sectionIndex =
@@ -414,6 +536,7 @@ export const findNotesProblems = (
       itemCount: 0,
       hasProblem: false,
       levelProblems: [],
+      node: startSection(sectionIndex === -1 ? title : rules.sections[sectionIndex]),
     }
     if (sectionIndex !== -1) {
       checkSectionHeading(lineNumber, line, sectionIndex)
@@ -423,13 +546,7 @@ export const findNotesProblems = (
     const advice = REGEX_VERSION_TITLE.test(writtenTitle)
       ? ' Remove it: the release writes the heading of the entry, with its version, itself.'
       : describeClosestSection(closestSection, lineNumber)
-    if (isUnderlined) {
-      problems.push({
-        lineNumber,
-        line,
-        message: `With the line under it, Markdown reads this line as a heading. A heading is written on one line, with "###" before its title. ${allowedHeadings}.${advice}`,
-      })
-    } else if (heading === undefined) {
+    if (heading === undefined) {
       problems.push({
         lineNumber,
         line,
@@ -445,7 +562,7 @@ export const findNotesProblems = (
       problems.push({
         lineNumber,
         line,
-        message: `Markdown reads this line as a heading, and a heading starts at the beginning of its line. ${allowedHeadings}.${advice}`,
+        message: `This line reads as a heading, and a heading starts at the beginning of its line. ${allowedHeadings}.${advice}`,
       })
     }
   }
@@ -473,80 +590,149 @@ export const findNotesProblems = (
   }
 
   /**
-   * Check a line that is neither blank, a heading, nor in a code block: that it is, or
-   * continues, a list item of a section.
+   * Find the open item a line belongs to, by how far it is indented: the deepest one whose
+   * text starts at or before the line. The items under that one are closed.
+   *
+   * @param indentation - How many spaces the line starts with.
+   *
+   * @returns The item, or `undefined` when the line is indented less than the text of every
+   *   open item.
+   */
+  const findHolder = (indentation: number): Item | undefined => {
+    while (openItems.length > 1 && (openItems.at(-1)?.indentation ?? 0) + 2 > indentation) {
+      openItems.pop()
+    }
+    const holder = openItems.at(-1)
+    return holder !== undefined && holder.indentation + 2 <= indentation ? holder.item : undefined
+  }
+
+  /**
+   * Start a list item, and check what its first line says.
+   *
+   * @param siblings - The list the item goes into.
+   * @param indentation - How many spaces come before its "- ".
+   * @param lineNumber - Where the line is in the notes (1 for the first line).
+   * @param line - The line, as it is written.
+   * @param itemText - What the line has after its "- ".
+   */
+  const startItem = (
+    siblings: Item[],
+    indentation: number,
+    lineNumber: number,
+    line: string,
+    itemText: string
+  ): void => {
+    const textLines = [itemText]
+    const item: Item = { parts: [{ kind: 'text', lines: textLines }] }
+    siblings.push(item)
+    openItems.push({ item, indentation })
+    openText = { item, lines: textLines }
+    if (section !== undefined) {
+      section.itemCount++
+    }
+    if (itemText === '') {
+      addFormProblem(
+        lineNumber,
+        line,
+        'This item is empty. Write what changed for the user, or remove it (with its ' +
+          'heading, if the section has nothing else).'
+      )
+    } else if (REGEX_CODE_OPENING.test(itemText) || REGEX_CODE_CLOSING.test(itemText)) {
+      addFormProblem(
+        lineNumber,
+        line,
+        'A code block starts on a line of its own, under its item: write what the code shows ' +
+          'after "- ", then the block on the next lines, indented by two spaces.'
+      )
+    } else if (REGEX_PLACEHOLDER.test(itemText.replaceAll(REGEX_EMPHASIS, '').trim())) {
+      addFormProblem(
+        lineNumber,
+        line,
+        'This item is a placeholder. Write what changed for the user, or remove it (with ' +
+          'its heading, if the section has nothing else).'
+      )
+    } else if (
+      exampleItems.some(
+        (exampleItem) =>
+          exampleItem.startsWith(collapseSpaces(line)) ||
+          collapseSpaces(line).startsWith(exampleItem)
+      )
+    ) {
+      addFormProblem(
+        lineNumber,
+        line,
+        'This item is the one of the example, which only shows the form. Write what changed ' +
+          'for the user, or remove it.'
+      )
+    }
+  }
+
+  /**
+   * Open a code block, and check the line that opens it.
+   *
+   * @param holder - The item the block is under, or `undefined` when it is under none.
+   * @param indentation - How many spaces the line starts with.
+   * @param lineNumber - Where the line is in the notes (1 for the first line).
+   * @param line - The line, as it is written.
+   * @param opening - The marks of the line, and what follows them.
+   */
+  const startCodeBlock = (
+    holder: Item | undefined,
+    indentation: number,
+    lineNumber: number,
+    line: string,
+    opening: Record<string, string>
+  ): void => {
+    const codeLines: string[] = []
+    const language = opening.language.trim()
+    openCode = {
+      lines: codeLines,
+      indentation,
+      marks: opening.marks,
+      lineNumber,
+      line,
+      problems: [],
+    }
+    openText = undefined
+    if (holder === undefined) {
+      addFormProblem(
+        lineNumber,
+        line,
+        'A code block belongs to a list item: indent it, with what it contains, under the ' +
+          'item it illustrates.'
+      )
+    } else {
+      holder.parts.push({ kind: 'code', language, lines: codeLines })
+    }
+    if (!REGEX_CODE_LANGUAGE.test(language)) {
+      addFormProblem(
+        lineNumber,
+        line,
+        'What follows the marks that open a code block is the name of its language, in one ' +
+          'word ("```ts"), or nothing.'
+      )
+    }
+  }
+
+  /**
+   * Read a line that starts at the beginning: an item of the section, or what cannot be read.
    *
    * @param lineNumber - Where the line is in the notes (1 for the first line).
    * @param line - What the line says.
+   * @param items - The items of the section the line is in.
    */
-  const checkContentLine = (lineNumber: number, line: string): void => {
-    if (section === undefined) {
-      // Said once: every line before the first heading has the same problem.
-      if (!seen.hasTextBeforeSections) {
-        seen.hasTextBeforeSections = true
-        addFormProblem(
-          lineNumber,
-          line,
-          `The notes start with one of the headings ${headingList}. This line${describeLinesBeforeSections(lineNumber)} not in a section: put what is there under one, as list items ("- …").`
-        )
-      }
-    } else if (REGEX_UNDERLINE.test(line)) {
+  const readSectionLine = (lineNumber: number, line: string, items: Item[]): void => {
+    openItems.length = 0
+    openText = undefined
+    if (REGEX_UNDERLINE.test(line)) {
       addFormProblem(
         lineNumber,
         line,
-        'Markdown reads this line as a rule, or as making a heading of the line above it. ' +
-          `Neither is used in the notes: remove it. The only headings are ${headingList}.`
-      )
-    } else if (REGEX_ITEM_HEADING.test(line)) {
-      // It stands for an item: what follows it is not also told it continues nothing.
-      section.itemCount++
-      addFormProblem(
-        lineNumber,
-        line,
-        'Markdown reads what follows the list marker as a heading, inside the item. The only ' +
-          `headings are ${headingList}, at the beginning of their line: write this line as the ` +
-          'text of an item, without the "#", or remove it.'
+        'This line is a rule, or would make a heading of the line above it. Neither is used ' +
+          `in the notes: remove it. The only headings are ${headingList}.`
       )
     } else if (/^-(?:\s|$)/.test(line)) {
-      section.itemCount++
-      const item = line.slice(1).trim()
-      if (item === '') {
-        addFormProblem(
-          lineNumber,
-          line,
-          'This item is empty. Write what changed for the user, or remove it (with its ' +
-            'heading, if the section has nothing else).'
-        )
-      } else if (REGEX_PLACEHOLDER.test(item.replaceAll(REGEX_EMPHASIS, '').trim())) {
-        addFormProblem(
-          lineNumber,
-          line,
-          'This item is a placeholder. Write what changed for the user, or remove it (with ' +
-            'its heading, if the section has nothing else).'
-        )
-      } else if (
-        exampleItems.some(
-          (exampleItem) =>
-            exampleItem.startsWith(collapseSpaces(line)) ||
-            collapseSpaces(line).startsWith(exampleItem)
-        )
-      ) {
-        addFormProblem(
-          lineNumber,
-          line,
-          'This item is the one of the example, which only shows the form. Write what changed ' +
-            'for the user, or remove it.'
-        )
-      }
-    } else if (/^[\t ]/.test(line)) {
-      if (section.itemCount === 0) {
-        addFormProblem(
-          lineNumber,
-          line,
-          'This line is indented, but no item above it is there to continue. An item starts ' +
-            'at the beginning of its line, with "- ".'
-        )
-      }
+      startItem(items, 0, lineNumber, line, line.slice(1).trim())
     } else if (REGEX_OTHER_LIST_MARKER.test(line)) {
       addFormProblem(
         lineNumber,
@@ -576,42 +762,189 @@ export const findNotesProblems = (
     }
   }
 
-  for (const [index, line] of lines.entries()) {
-    if (index === seen.underlineIndex) {
-      continue
-    }
-    const lineNumber = index + 1
-    const codeBlockLine = codeBlockLines[index]
-
-    if (codeBlockLine === 'opening') {
-      if (section === undefined || section.itemCount === 0 || !/^[\t ]/.test(line)) {
+  /**
+   * Read a line that is indented: what an item has after its first line.
+   *
+   * @param lineNumber - Where the line is in the notes (1 for the first line).
+   * @param line - The line, as it is written.
+   * @param indentation - How many spaces it starts with.
+   * @param content - What it says, without the spaces around it.
+   */
+  const readItemLine = (
+    lineNumber: number,
+    line: string,
+    indentation: number,
+    content: string
+  ): void => {
+    const opening = REGEX_CODE_OPENING.exec(content)?.groups
+    if (opening !== undefined) {
+      startCodeBlock(findHolder(indentation), indentation, lineNumber, line, opening)
+    } else if (/^-(?:\s|$)/.test(content)) {
+      // An item under another one: the items that are indented as much or more are closed.
+      while (openItems.length > 1 && (openItems.at(-1)?.indentation ?? 0) >= indentation) {
+        openItems.pop()
+      }
+      const parent = openItems.at(-1)
+      if (parent === undefined) {
+        return
+      }
+      if (indentation < parent.indentation + 2) {
         addFormProblem(
           lineNumber,
           line,
-          'A code block belongs to a list item: indent it, with what it contains, under the ' +
-            'item it illustrates.'
+          'An item under another one is indented by two spaces more than it, and an item of ' +
+            'the section is not indented.'
         )
       }
-      if (!codeBlockLines.includes('closing', index)) {
-        problems.push({
-          lineNumber,
-          line,
-          message:
-            'This code block is never closed: end it with a line that has nothing but the ' +
-            'marks that open it, indented like this one.',
-        })
+      const lastPart = parent.item.parts.at(-1)
+      const siblings: Item[] = lastPart?.kind === 'list' ? lastPart.items : []
+      if (lastPart?.kind !== 'list') {
+        parent.item.parts.push({ kind: 'list', items: siblings })
       }
-    } else if (codeBlockLine === 'escaped' && codeBlockLines.includes('closing', index)) {
-      // In a block that is never closed, that is the one thing to correct.
+      startItem(siblings, indentation, lineNumber, line, content.slice(1).trim())
+    } else if (REGEX_OTHER_LIST_MARKER.test(content)) {
       addFormProblem(
         lineNumber,
         line,
-        'This line is in a code block, but indented less than the line that opens the block: ' +
-          'Markdown ends the block here. Indent every line of the block at least as much as ' +
-          'that line.'
+        'An item starts with "- ": the other list markers ("*", "+", "1.") are not used.'
       )
+    } else if (REGEX_TABLE_LINE.test(content)) {
+      addFormProblem(
+        lineNumber,
+        line,
+        'This line would make a table of the lines around it, and the notes have no table. ' +
+          'Write each row as an item ("- name: value"), or put the line in backticks if it ' +
+          'is something to show.'
+      )
+    } else {
+      const holder = findHolder(indentation)
+      if (holder === undefined) {
+        addFormProblem(
+          lineNumber,
+          line,
+          'The lines that continue an item are indented by two spaces at least, like its text.'
+        )
+      } else if (openText?.item === holder) {
+        openText.lines.push(content)
+      } else {
+        const textLines = [content]
+        holder.parts.push({ kind: 'text', lines: textLines })
+        openText = { item: holder, lines: textLines }
+      }
     }
-    if (codeBlockLine !== 'outside' || /^[\t ]*$/.test(line)) {
+  }
+
+  /**
+   * Read a line that is neither blank, a heading, nor in a code block: it is, or continues, a
+   * list item of a section.
+   *
+   * @param lineNumber - Where the line is in the notes (1 for the first line).
+   * @param line - The line, as it is written.
+   * @param structureLine - The line, indented with spaces only.
+   */
+  const readContentLine = (lineNumber: number, line: string, structureLine: string): void => {
+    const content = structureLine.trim()
+    const indentation = structureLine.length - structureLine.trimStart().length
+    if (section === undefined && isFreeForm) {
+      // Without rules, the notes can be items under no heading.
+      section = {
+        isAllowed: true,
+        lineNumber,
+        line,
+        itemCount: 0,
+        hasProblem: false,
+        levelProblems: [],
+        node: startSection(''),
+      }
+    }
+    const opening = REGEX_CODE_OPENING.exec(content)?.groups
+    if (opening !== undefined && (indentation === 0 || openItems.length === 0)) {
+      // A code block that is under no item: it is read, so that its lines are not taken for
+      // lines of the notes.
+      openItems.length = 0
+      startCodeBlock(undefined, indentation, lineNumber, line, opening)
+    } else if (section === undefined) {
+      // Said once: every line before the first heading has the same problem.
+      if (!seen.hasTextBeforeSections) {
+        seen.hasTextBeforeSections = true
+        addFormProblem(
+          lineNumber,
+          line,
+          `The notes start with one of the headings ${headingList}. This line${describeLinesBeforeSections(lineNumber)} not in a section: put what is there under one, as list items ("- …").`
+        )
+      }
+    } else if (indentation === 0) {
+      readSectionLine(lineNumber, line, section.node.items)
+    } else if (openItems.length === 0) {
+      if (section.itemCount === 0) {
+        addFormProblem(
+          lineNumber,
+          line,
+          'This line is indented, but no item above it is there to continue. An item starts ' +
+            'at the beginning of its line, with "- ".'
+        )
+      }
+    } else {
+      readItemLine(lineNumber, line, indentation, content)
+    }
+  }
+
+  /**
+   * Read a line of the code block that is open, or close the block.
+   *
+   * @param code - The block.
+   * @param lineNumber - Where the line is in the notes (1 for the first line).
+   * @param line - The line, as it is written.
+   * @param structureLine - The line, indented with spaces only.
+   */
+  const readCodeLine = (
+    code: NonNullable<typeof openCode>,
+    lineNumber: number,
+    line: string,
+    structureLine: string
+  ): void => {
+    const content = structureLine.trim()
+    if (REGEX_CODE_CLOSING.test(content) && content.startsWith(code.marks)) {
+      if (code.lines.every((codeLine) => codeLine === '')) {
+        addFormProblem(code.lineNumber, code.line, 'This code block is empty: remove it.')
+      }
+      openCode = undefined
+      return
+    }
+    const indentation = structureLine.length - structureLine.trimStart().length
+    if (content !== '' && indentation < code.indentation) {
+      const problem = {
+        lineNumber,
+        line,
+        message:
+          'This line is in a code block, but indented less than the line that opens the ' +
+          'block. Indent every line of the block at least as much as that line.',
+      }
+      problems.push(problem)
+      code.problems.push(problem)
+    }
+    code.lines.push(
+      content === '' ? '' : structureLine.slice(Math.min(indentation, code.indentation)).trimEnd()
+    )
+  }
+
+  for (const [index, line] of lines.entries()) {
+    const lineNumber = index + 1
+    const control = findControlCharacter(line)
+    if (control !== undefined) {
+      const name = `U+${(control.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}`
+      problems.push({
+        lineNumber,
+        line: line.replaceAll(control, () => `<${name}>`),
+        message: `This line has a control character (${name}), which does not show. Delete it.`,
+      })
+    }
+    if (openCode !== undefined) {
+      readCodeLine(openCode, lineNumber, line, structureLines[index])
+      continue
+    }
+    if (/^[\t ]*$/.test(line)) {
+      openText = undefined
       continue
     }
 
@@ -620,24 +953,12 @@ export const findNotesProblems = (
       checkHeading(lineNumber, line, heading)
       continue
     }
-    if (
-      // A line of text only: not an item, the rest of one, or a rule.
-      !/^(?:\s|-(?:\s|$))/.test(line) &&
-      !REGEX_OTHER_LIST_MARKER.test(line) &&
-      !REGEX_UNDERLINE.test(line) &&
-      codeBlockLines[index + 1] === 'outside' &&
-      REGEX_HEADING_UNDERLINE.test(lines.at(index + 1) ?? '')
-    ) {
-      seen.underlineIndex = index + 1
-      checkHeading(lineNumber, line, { indentation: '', marker: '', title: line }, true)
-      continue
-    }
 
     // What is forbidden comes first: when a line has to go, that is the thing to know about
     // it. Most of it is looked for in the text, not in the code the text quotes.
-    const text = line.replaceAll(REGEX_INLINE_CODE, '')
+    const lineText = line.replaceAll(REGEX_INLINE_CODE, '')
     for (const forbidden of forbiddenPatterns) {
-      const found = forbidden.expression.exec(forbidden.isInCode ? line : text)?.[0]
+      const found = forbidden.expression.exec(forbidden.isInCode ? line : lineText)?.[0]
       if (found !== undefined) {
         // With what was found: the line can be long, and is not quoted whole.
         problems.push({
@@ -647,7 +968,21 @@ export const findNotesProblems = (
         })
       }
     }
-    checkContentLine(lineNumber, line)
+    readContentLine(lineNumber, line, structureLines[index])
+  }
+  if (openCode !== undefined) {
+    // In a block that is never closed, that is the one thing to correct: what follows it was
+    // read as its code.
+    for (const problem of openCode.problems) {
+      problems.splice(problems.indexOf(problem), 1)
+    }
+    problems.push({
+      lineNumber: openCode.lineNumber,
+      line: openCode.line,
+      message:
+        'This code block is never closed: end it with a line that has nothing but the ' +
+        'marks that open it, indented like this one.',
+    })
   }
   closeSection()
 
@@ -665,10 +1000,14 @@ export const findNotesProblems = (
   // In the order of the lines (a section without an item is only known when it ends), with
   // what is about the notes as a whole last. The problems of a same line stay as they were
   // found.
-  return problems.toSorted(
-    (first, second) =>
-      (first.lineNumber ?? Number.MAX_SAFE_INTEGER) - (second.lineNumber ?? Number.MAX_SAFE_INTEGER)
-  )
+  return {
+    notes,
+    problems: problems.toSorted(
+      (first, second) =>
+        (first.lineNumber ?? Number.MAX_SAFE_INTEGER) -
+        (second.lineNumber ?? Number.MAX_SAFE_INTEGER)
+    ),
+  }
 }
 
 /**
@@ -676,7 +1015,7 @@ export const findNotesProblems = (
  *
  * @param problems - The problems found in the notes (at least one), in the order of their
  *   lines.
- * @param rules - The rules of the repository.
+ * @param rules - The rules of the repository, or `undefined` when it has none.
  * @param context - The release the notes are for.
  *
  * @returns The message to show to whoever wrote the notes: each line at fault once, with
@@ -684,7 +1023,7 @@ export const findNotesProblems = (
  */
 export const describeNotesProblems = (
   problems: NotesProblem[],
-  rules: NotesRules,
+  rules: NotesRules | undefined,
   context: NotesContext
 ): string => {
   // The problems of a same line, together.
@@ -702,11 +1041,11 @@ export const describeNotesProblems = (
     }
   }
   const example =
-    context.level === 'major' && rules.majorExample !== undefined
-      ? rules.majorExample
-      : rules.example
+    (context.level === 'major' ? rules?.majorExample : undefined) ??
+    rules?.example ??
+    FREE_FORM_EXAMPLE
   return [
-    `🚨 the release notes do not follow the rules of ${CONFIG_FILE_NAME} ` +
+    `🚨 the release notes ${rules === undefined ? 'are not in the form a release reads' : `do not follow the rules of ${CONFIG_FILE_NAME}`} ` +
       `(${String(places.length)} ${places.length === 1 ? 'place' : 'places'} to correct):`,
     '',
     ...places.flatMap((place, index) => [
@@ -980,19 +1319,12 @@ const assertExampleFollowsRules = (
   if (example === undefined) {
     return
   }
-  const hazards = findNotesHazards(example.trimEnd())
-  const hazard = hazards.codeBlock ?? hazards.content
-  if (hazard !== undefined) {
-    throw createConfigError(
-      `"notes.${name}" could not be used as release notes: ${hazard.replace('🚨 the release notes', 'it would')}`
-    )
-  }
-  const problem = findNotesProblems(
+  const problem = readNotes(
     example.trimEnd(),
     // Without the examples: their items are refused in notes, and are what is checked here.
     { ...rules, example: '', majorExample: undefined },
     { version: 'It', level }
-  ).at(0)
+  ).problems.at(0)
   if (problem !== undefined) {
     throw createConfigError(
       `"notes.${name}" does not follow the rules of the same file as the notes of a ${level} release, which it is shown for` +

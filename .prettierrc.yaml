@@ -17,3 +17,14 @@ endOfLine: auto
 semi: false
 trailingComma: es5
 singleQuote: true
+
+# -----------
+#  Changelog
+# -----------
+
+# The release writes the entries of the changelog, and checks that prettier leaves them as
+# they are: the code they show is not formatted (see docs/CONTRIBUTING.md, "Releasing").
+overrides:
+  - files: CHANGELOG.md
+    options:
+      embeddedLanguageFormatting: 'off'

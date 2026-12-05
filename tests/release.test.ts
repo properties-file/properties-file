@@ -29,24 +29,20 @@ import { gzipSync } from 'node:zlib'
 
 import { brief } from '../release/brief'
 import {
-  assertChangelogEntryAdded,
-  assertOlderEntriesKept,
+  cleanReleaseNotes,
   compareVersions,
   extractReleaseNotes,
-  findFootnoteHazard,
   getRepositoryUrl,
   insertChangelogEntry,
   isReleaseVersion,
-  normalizeReleaseNotes,
-  readCodeBlockLines,
   renderChangelogEntry,
   resolveNextVersion,
 } from '../release/changelog'
-import * as markdown from '../release/markdown'
+import { renderNotes } from '../release/notes-model'
 import {
   describeNotesProblems,
-  findNotesProblems,
   getReleaseLevel,
+  readNotes,
   readNotesRules,
 } from '../release/notes-rules'
 import {
@@ -56,10 +52,9 @@ import {
   readPackageArchive,
 } from '../release/package-diff'
 import { explainDryRun, parseReleaseArguments, release, USAGE } from '../release/release'
-import { createWorkspace } from '../release/workspace'
 
 import type { BriefOptions } from '../release/brief'
-import type { NotesContext, NotesRules } from '../release/notes-rules'
+import type { NotesContext, NotesProblem, NotesRules } from '../release/notes-rules'
 import type { PackageFiles } from '../release/package-diff'
 import type { ReleaseOptions } from '../release/release'
 
@@ -117,6 +112,40 @@ const ENVIRONMENT = {
 const ENTRY_HEADING = `## [1.2.4](${REPOSITORY_URL}/compare/v1.2.3...v1.2.4) (2026-03-04)`
 
 /**
+ * Find what is wrong with release notes.
+ *
+ * @param notes - The release notes.
+ * @param rules - The rules of the repository, or `undefined` when it has none.
+ * @param context - The release the notes are for.
+ *
+ * @returns The problems, in the order of the lines they are on.
+ */
+const findNotesProblems = (
+  notes: string,
+  rules: NotesRules | undefined,
+  context: NotesContext
+): NotesProblem[] => readNotes(notes, rules, context).problems
+
+/**
+ * Write release notes as a release writes them into the changelog, in a repository without
+ * rules of its own.
+ *
+ * @param notes - The release notes, as they are given.
+ *
+ * @returns Their Markdown.
+ *
+ * @throws If the notes cannot be read.
+ */
+const writeNotes = (notes: string): string => {
+  const context = { version: '1.2.4', level: undefined }
+  const reading = readNotes(cleanReleaseNotes(notes), undefined, context)
+  if (reading.problems.length > 0) {
+    throw new Error(describeNotesProblems(reading.problems, undefined, context))
+  }
+  return renderNotes(reading.notes)
+}
+
+/**
  * Render the changelog entry of version 1.2.4 for some release notes.
  *
  * @param notes - The release notes.
@@ -129,7 +158,7 @@ const renderEntry = (notes: string): string =>
     previousVersion: '1.2.3',
     date: '2026-03-04',
     repositoryUrl: REPOSITORY_URL,
-    notes,
+    notes: writeNotes(notes),
   })
 
 describe('release versions', () => {
@@ -217,48 +246,193 @@ describe('repository URL', () => {
 })
 
 describe('release notes', () => {
-  it('are written as they are, without blank lines around them', () => {
+  it('are written in one form, whatever the spaces and the line endings they are given with', () => {
     expect(
-      normalizeReleaseNotes('\n \t\r\n### Features\r\n\r\n- Add `a_b`, *really*.  \n  More.\n\n\n')
-    ).toBe('### Features\n\n- Add `a_b`, *really*.  \n  More.')
+      writeNotes(
+        `${String.fromCodePoint(0xfe_ff)}\r\n \t\r\n### Features\r\n\r\n-   Add \`a_b\`,  **really**.  \r\n  More.\r\n\r\n\r\n### Bug Fixes\r- One.\n\n`
+      )
+    ).toBe('### Features\n\n- Add `a_b`, **really**.\n  More.\n\n### Bug Fixes\n\n- One.')
+    // Without rules of the repository, items can be under no heading.
+    expect(writeNotes('- One.\n- Two.')).toBe('- One.\n- Two.')
   })
 
-  it('have Unix line endings, whatever they were given with, and no byte order mark', () => {
-    // A lone carriage return included: prettier would take one for the line ending of the
-    // whole changelog.
+  it('show as it is typed everything that is not code, bold text or a link', () => {
+    for (const [text, written] of [
+      [
+        'Returns Promise<string>, not <br> or <!-- a comment.',
+        String.raw`Returns Promise\<string>, not \<br> or \<!-- a comment.`,
+      ],
+      ['__proto__ and snake_case and _x_', String.raw`\_\_proto\_\_ and snake_case and \_x\_`],
+      ['*not italic* and 2 * 3', String.raw`\*not italic\* and 2 \* 3`],
+      ['[label]: /url and [^1] and [a][b]', String.raw`\[label\]: /url and \[^1\] and \[a\]\[b\]`],
+      [
+        'a | b and ~~struck~~ and $x$ and &amp;',
+        String.raw`a \| b and \~\~struck\~\~ and \$x\$ and \&amp;`,
+      ],
+      // A backslash is one, unless it comes before a character it escapes in Markdown.
+      [String.raw`C:\path and a \* b and \<b>`, String.raw`C:\\path and a \* b and \<b>`],
+      [
+        'www.example.com and ![image](https://example.com/a.png)',
+        String.raw`www\.example.com and \![image](https://example.com/a.png)`,
+      ],
+    ]) {
+      expect(writeNotes(`- ${text}`)).toBe(`- ${written}`)
+    }
+    // What would start something else at the beginning of a line: a heading, a quote, a
+    // list, a rule, a table.
     expect(
-      normalizeReleaseNotes(`${String.fromCodePoint(0xfe_ff)}- One.\r- Two.\r\n- Three.\n`)
-    ).toBe('- One.\n- Two.\n- Three.')
-    // A heading hidden behind one is still refused.
-    expect(() => normalizeReleaseNotes('- One.\r## [1.2.2](url) (date)\r- Two.')).toThrow(
-      'the release notes have a line in the form of a changelog entry heading'
+      writeNotes(
+        '- # one\n  > two\n  = three\n  : five\n  -- six\n- 1. first\n- - nested on the line\n- + plus'
+      )
+    ).toBe(
+      [
+        String.raw`- \# one`,
+        String.raw`  \> two`,
+        String.raw`  \= three`,
+        String.raw`  \: five`,
+        String.raw`  \-- six`,
+        String.raw`- 1\. first`,
+        String.raw`- \- nested on the line`,
+        String.raw`- \+ plus`,
+      ].join('\n')
     )
   })
 
-  it('may have headings and code that only look like parts of a changelog', () => {
-    const notes = [
-      '## What changed',
-      '### [Renamed] options',
-      '```properties\n# [1.2.3] is a comment\n## [section]\n```',
-      '## [Unreleased]',
-    ].join('\n\n')
-
-    expect(normalizeReleaseNotes(notes)).toBe(notes)
-  })
-
-  it('cannot be empty', () => {
-    for (const notes of ['', '\n', '  \r\n\t\n']) {
-      expect(() => normalizeReleaseNotes(notes)).toThrow('the release notes are empty')
+  it('have inline code, bold text, links and addresses, and nothing else of Markdown', () => {
+    for (const [text, written] of [
+      // Code keeps what it has, between as many backticks as it takes.
+      ['Use `` a`b `` and `c<d>`, not a ` alone.', 'Use ``a`b`` and `c<d>`, not a \\` alone.'],
+      ['Code on two lines: `a\n  b`.', 'Code on two lines: `a b`.'],
+      ['**bold `code`** and **not closed', '**bold `code`** and ' + String.raw`\*\*not closed`],
+      // Asterisks that Markdown would not read as bold text are text.
+      ['2 ** 3 ** 4 and **a****b**', String.raw`2 \*\* 3 \*\* 4 and **a\*\*\*\*b**`],
+      [
+        '[text **b**](https://example.com/x) and [no](a b)',
+        String.raw`[text **b**](https://example.com/x) and \[no\](a b)`,
+      ],
+      // An address is written as a link to itself: GitHub makes one of it in any case.
+      [
+        '<https://example.com/a> is https://example.com/a_b?x=1&y=2.',
+        '<https://example.com/a> is <https://example.com/a_b?x=1&y=2>.',
+      ],
+    ]) {
+      expect(writeNotes(`- ${text}`)).toBe(`- ${written}`)
     }
   })
 
-  it('cannot have a line in the form of an entry heading', () => {
-    for (const heading of ['## [1.2.3](url) (date)', '# [9.0.0](url)', '## [1.2.0 — 1.2.2](url)']) {
-      expect(() => normalizeReleaseNotes(`- An item.\n\n${heading}\n\n- Another.`)).toThrow(
-        `🚨 the release notes have a line in the form of a changelog entry heading (line 3: ${heading}): remove it, the release writes the heading of the entry itself`
+  it('keep the paragraphs, the code blocks and the items of an item', () => {
+    expect(
+      writeNotes(
+        '### Bug Fixes\n\n- First:\n  ```js\n  const a = `x`\n  ```\n  After the code.\n    - under\n      more\n    - second under\n- Last.'
       )
-    }
+    ).toBe(
+      '### Bug Fixes\n\n- First:\n\n  ```js\n  const a = `x`\n  ```\n\n  After the code.\n\n  - under\n    more\n  - second under\n\n- Last.'
+    )
+    expect(
+      writeNotes('- Two paragraphs.\n\n  The second one.\n- Tight\n  - sub\n\n  after the list')
+    ).toBe('- Two paragraphs.\n\n  The second one.\n\n- Tight\n\n  - sub\n\n  after the list')
   })
+
+  it('keep code as it is, between marks that nothing in it can close', () => {
+    expect(
+      writeNotes(
+        '- Shown:\n\n  ~~~md\n  ```\n  ````\n  | a |\n  | - |\n  <b>\n\n    indented\n  ~~~'
+      )
+    ).toBe('- Shown:\n\n  `````md\n  ```\n  ````\n  | a |\n  | - |\n  <b>\n\n    indented\n  `````')
+  })
+
+  it('read back as the same notes once they are written', () => {
+    const written = writeNotes(
+      '### Features\n\n- Returns Promise<string> for `a|b`, see [the docs](https://example.com/a_b).\n  > not a quote\n\n  ```properties\n  -:\n  ```\n\n  - __proto__ is a key\n  - https://example.com/?a=1&b=2\n\n### Bug Fixes\n\n- [label]: not a definition'
+    )
+
+    expect(writeNotes(written)).toBe(written)
+  })
+
+  it('are refused where a line is nothing they can have, with what to write', () => {
+    expect(
+      findNotesProblems(
+        '- One:\n  - a | b\n    --- | ---\n - under by one space\n text by one space\n\n  ```two words\n  x\n  ```\n\n  ```\n\n  ```\n- ```js\n  * star\n  2. two',
+        undefined,
+        { version: '1.2.4', level: undefined }
+      ).map((problem) => `${String(problem.lineNumber)}: ${problem.message}`)
+    ).toStrictEqual([
+      '3: This line would make a table of the lines around it, and the notes have no table. Write each row as an item ("- name: value"), or put the line in backticks if it is something to show.',
+      '4: An item under another one is indented by two spaces more than it, and an item of the section is not indented.',
+      '5: The lines that continue an item are indented by two spaces at least, like its text.',
+      '7: What follows the marks that open a code block is the name of its language, in one word ("```ts"), or nothing.',
+      '11: This code block is empty: remove it.',
+      '14: A code block starts on a line of its own, under its item: write what the code shows after "- ", then the block on the next lines, indented by two spaces.',
+      `15: ${OTHER_MARKER}`,
+      `16: ${OTHER_MARKER}`,
+    ])
+    // A character that does not show is named, and shown where it is.
+    expect(() => writeNotes(`- A control${String.fromCodePoint(7)} character.`)).toThrow(
+      [
+        '🚨 the release notes are not in the form a release reads (1 place to correct):',
+        '',
+        '   1. line 1: - A control<U+0007> character.',
+        '      This line has a control character (U+0007), which does not show. Delete it.',
+        '',
+        '   Notes in the expected form:',
+        '',
+        '      ### Bug Fixes',
+        '',
+        '      - **Short name of the fix.** What was wrong, and what happens now.',
+      ].join('\n')
+    )
+    // A heading is written in one way, with or without rules.
+    expect(() => writeNotes('## Fixes\n\n- One.')).toThrow(
+      'The only headings the notes can have are "### Title", written exactly so.'
+    )
+  })
+
+  it(
+    'are written into the changelog as prettier leaves them, in a dry run too',
+    () => {
+      const repository = createRepository()
+      const notes =
+        '### Bug Fixes\n\n- Returns Promise<string>, with __proto__ and a | b.\n\n  ```properties\n  -:\n  | - |\n  ```\n'
+
+      expect(releaseIn(repository, 'patch', { isDryRun: true, notes })).toBe('1.2.4')
+      expect(releaseIn(repository, 'patch', { notes })).toBe('1.2.4')
+      expect(readFileSync(path.join(repository.workPath, 'CHANGELOG.md'), 'utf8')).toContain(
+        `${ENTRY_HEADING}\n\n### Bug Fixes\n\n- Returns Promise${String.raw`\<string>, with \_\_proto\_\_ and a \| b.`}\n\n  \`\`\`properties\n  -:\n  | - |\n  \`\`\`\n\n`
+      )
+    },
+    COMMAND_TIMEOUT
+  )
+
+  it(
+    'are refused when prettier would not leave the changelog as the release writes it',
+    () => {
+      const repository = createRepository()
+      const stateBefore = getState(repository)
+
+      // Without a configuration that says otherwise, prettier formats the code of a block.
+      for (const isDryRun of [true, false]) {
+        expect(() =>
+          releaseIn(repository, 'patch', {
+            isDryRun,
+            notes: '### Bug Fixes\n\n- One:\n\n  ```js\n  const a = {b:1}\n  ```',
+          })
+        ).toThrow(
+          /^🚨 prettier would not leave the entry of this release as it is written in CHANGELOG\.md \(line \d+ of the file\)\.\n {3}The release writes: {3}const a = \{b:1\}\n {3}prettier writes: {6}const a = \{ b: 1 \};\n {3}If the line is in a code block, prettier is formatting the code of the changelog: turn that off for CHANGELOG\.md in its configuration \("embeddedLanguageFormatting": "off"\)\. Otherwise, write that line of the notes more plainly\.$/
+        )
+      }
+
+      expect(getState(repository)).toStrictEqual(stateBefore)
+
+      // A changelog that prettier would change by itself says so, whatever the notes are.
+      commitFile(repository, 'CHANGELOG.md', `${INITIAL_CHANGELOG}\n* Old.\n`)
+      pushMain(repository)
+
+      expect(() => releaseIn(repository, 'patch', { isDryRun: true })).toThrow(
+        '🚨 CHANGELOG.md is not formatted with prettier, so the release cannot tell what prettier would change in its entry. Run `npx prettier --write CHANGELOG.md`, commit the result, then release.'
+      )
+    },
+    COMMAND_TIMEOUT
+  )
 })
 
 describe('changelog entry', () => {
@@ -266,10 +440,6 @@ describe('changelog entry', () => {
     expect(renderEntry('\n### Bug Fixes\r\n\r\n- Keep a `__proto__` key.  \n\n')).toBe(
       `${ENTRY_HEADING}\n\n### Bug Fixes\n\n- Keep a \`__proto__\` key.\n`
     )
-  })
-
-  it('cannot be rendered without usable notes', () => {
-    expect(() => renderEntry(' \n')).toThrow('the release notes are empty')
   })
 })
 
@@ -344,34 +514,6 @@ describe('changelog file', () => {
     const changelog = `# Changelog\n\n## [1.2.3](url) (date)\n\nNotes.\n\n## [1.2.0 — 1.2.2](url) (dates)\n\nOlder.\n`
 
     expect(extractReleaseNotes(changelog, '1.2.3')).toBe('Notes.\n')
-  })
-
-  it('can be checked to have exactly one more entry, the one of the release', () => {
-    const changelogWithEntry = insertChangelogEntry(INITIAL_CHANGELOG, '1.2.4', renderEntry(NOTES))
-
-    expect(() => {
-      assertChangelogEntryAdded(INITIAL_CHANGELOG, changelogWithEntry, '1.2.4')
-    }).not.toThrow()
-    // The entry cannot be read: every line ending became a lone carriage return.
-    expect(() => {
-      assertChangelogEntryAdded(
-        INITIAL_CHANGELOG,
-        changelogWithEntry.replaceAll('\n', '\r'),
-        '1.2.4'
-      )
-    }).toThrow('CHANGELOG.md has no entry for version 1.2.4')
-    // The entry is there, with another one that was not asked for.
-    expect(() => {
-      assertChangelogEntryAdded(
-        INITIAL_CHANGELOG,
-        changelogWithEntry.replace('- Keep', '## [1.2.2](url) (date)\n\n- Keep'),
-        '1.2.4'
-      )
-    }).toThrow('CHANGELOG.md had 1 entries and now reads as having 3')
-    // An entry was lost.
-    expect(() => {
-      assertChangelogEntryAdded(changelogWithEntry, changelogWithEntry, '1.2.4')
-    }).toThrow('CHANGELOG.md had 2 entries and now reads as having 2')
   })
 
   it('does not mistake a version for another one that starts with it', () => {
@@ -1300,7 +1442,7 @@ describe('release', () => {
 
       expect(() =>
         releaseIn(repository, 'patch', { isDryRun, notes: '## [1.2.2](url) (date)\n\n- Old.' })
-      ).toThrow('the release notes have a line in the form of a changelog entry heading')
+      ).toThrow('Remove it: the release writes the heading of the entry, with its version, itself.')
     }
 
     expect(getState(repository)).toStrictEqual(stateBefore)
@@ -2045,11 +2187,8 @@ const NOT_AN_ITEM =
 const OTHER_MARKER =
   'An item starts with "- ": the other list markers ("*", "+", "1.") are not used.'
 
-/** What the validator says of a line Markdown would not read as part of the list. */
-const ITEM_HEADING = `Markdown reads what follows the list marker as a heading, inside the item. The only headings are ${HEADING_LIST}, at the beginning of their line: write this line as the text of an item, without the "#", or remove it.`
-
 /** What the validator says of a line that draws a rule or underlines the line above it. */
-const UNDERLINE = `Markdown reads this line as a rule, or as making a heading of the line above it. Neither is used in the notes: remove it. The only headings are ${HEADING_LIST}.`
+const UNDERLINE = `This line is a rule, or would make a heading of the line above it. Neither is used in the notes: remove it. The only headings are ${HEADING_LIST}.`
 
 /** What the validator says of a code block that is not part of an item. */
 const CODE_OUTSIDE_ITEM =
@@ -2061,7 +2200,7 @@ const CODE_NEVER_CLOSED =
 
 /** What the validator says of a line of a code block that Markdown reads as outside of it. */
 const CODE_ESCAPED =
-  'This line is in a code block, but indented less than the line that opens the block: Markdown ends the block here. Indent every line of the block at least as much as that line.'
+  'This line is in a code block, but indented less than the line that opens the block. Indent every line of the block at least as much as that line.'
 
 /** What the validator says of a section without an item. */
 const NO_ITEM = 'This section has no item. Give it at least one, or leave the section out.'
@@ -2080,853 +2219,6 @@ const problemsOf = (notes: string, context = PATCH_RELEASE, rules = RULES): stri
   findNotesProblems(notes, rules, context).map(
     (problem) => `${String(problem.lineNumber ?? 'notes')}: ${problem.message}`
   )
-
-describe('what release notes can do to the changelog', () => {
-  it('finds code blocks line by line, closed only by a fence like the one that opens them', () => {
-    expect(
-      readCodeBlockLines([
-        'text',
-        '```js',
-        '~~~',
-        '``` not a closing fence',
-        '````',
-        '  ~~~~ properties',
-        '  ```',
-        '  ~~~',
-        '  ~~~~~',
-        'a line with ```inline``` code',
-        '```',
-        'never closed',
-      ])
-    ).toStrictEqual([
-      'outside',
-      'opening',
-      'content',
-      'content',
-      'closing',
-      'opening',
-      'content',
-      'content',
-      'closing',
-      'outside',
-      'opening',
-      'content',
-    ])
-    expect(readCodeBlockLines(['```a```', '```'])).toStrictEqual(['outside', 'opening'])
-    // One backtick after the fence is enough to make the line inline code.
-    expect(readCodeBlockLines(['```a`b', 'text'])).toStrictEqual(['outside', 'outside'])
-    // A line indented one column less than its block is not in it.
-    expect(readCodeBlockLines(['  ```', ' x', '  ```'])).toStrictEqual([
-      'opening',
-      'escaped',
-      'closing',
-    ])
-    // A line that is indented less than the block it is in is not in it for Markdown, when
-    // the block is in a list item; a fence that is indented much more does not close it.
-    expect(readCodeBlockLines(['  ```', 'less', '', '      ```', '  ```'])).toStrictEqual([
-      'opening',
-      'escaped',
-      'content',
-      // Closed wherever Markdown could close it, further in and before a tab too: what
-      // follows is then read as text.
-      'closing',
-      'opening',
-    ])
-    expect(readCodeBlockLines(['  ~~~', '  x', '     ~~~~\t', '  text'])).toStrictEqual([
-      'opening',
-      'content',
-      'closing',
-      'outside',
-    ])
-    // A tab indents as far as the next multiple of four columns.
-    expect(readCodeBlockLines([' \t```', '    code', '  less', '\t```'])).toStrictEqual([
-      'opening',
-      'content',
-      'escaped',
-      'closing',
-    ])
-    // Other kinds of space do not indent: such a line is text, not the start of a block.
-    expect(readCodeBlockLines([`${String.fromCodePoint(0xa0)}\`\`\``, 'text'])).toStrictEqual([
-      'outside',
-      'outside',
-    ])
-  })
-
-  it('refuses notes that leave a code block open: the older entries would be in it', () => {
-    expect(() =>
-      normalizeReleaseNotes('### Bug Fixes\n\n- A fix:\n\n  ```properties\n  key = value\n')
-    ).toThrow(
-      '🚨 the release notes have a code block that is never closed (line 5:   ```properties): the rest of the changelog would become part of it. End the block with a line that has nothing but the marks that open it (``` or ~~~), indented like it.'
-    )
-    expect(() => normalizeReleaseNotes('- A fix:\n\n~~~\ncode\n```')).toThrow(
-      'never closed (line 3: ~~~)'
-    )
-    // A line that is indented less than the block and is not a closing line: the block is
-    // still what is not closed.
-    expect(() => normalizeReleaseNotes('- A fix:\n\n  ```\n  code\ntext')).toThrow(
-      'a code block that is never closed (line 3:   ```)'
-    )
-    // A line that has the marks and something after them, which shows, is named as that.
-    for (const closing of ['~~~ ~~', '~~~ end']) {
-      expect(() => normalizeReleaseNotes(`- A fix:\n\n  ~~~\n  code\n  ${closing}`)).toThrow(
-        `🚨 the release notes have a code block that is never closed (line 3:   ~~~): a line has the marks that would close it, and something after them (line 5:   ${closing}), so Markdown reads it as code, and the rest of the changelog would become part of the block. End the block with a line that has nothing but the marks that open it (` +
-          '``` or ~~~), indented like it.'
-      )
-    }
-    // A block opened with tildes, on a line formatting would not keep as one that opens it.
-    expect(() => normalizeReleaseNotes('- A fix:\n\n  ~~~ts `x`\n  code\n  ~~~')).toThrow(
-      '🚨 the release notes open a code block with "~~~" on a line that has a backtick (line 3:   ~~~ts `x`): once formatted, the block is opened with backticks, and that line would open nothing. Take the backtick out of the line.'
-    )
-    expect(normalizeReleaseNotes('- A fix:\n\n  ```\n  code\n  ```\n')).toBe(
-      '- A fix:\n\n  ```\n  code\n  ```'
-    )
-  })
-
-  it('refuses notes with a code block that Markdown would end before its closing line', () => {
-    // A line of the code that is indented less than the block, such as the content of a
-    // template literal.
-    expect(() =>
-      normalizeReleaseNotes('- A fix:\n\n  ```js\n  parse(`\nkey = value\n`)\n  ```')
-    ).toThrow(
-      '🚨 the release notes have a code block (line 3:   ```js) with a line that is indented less than it (line 5: key = value): Markdown ends the block at that line, and the rest of the changelog could become part of another one. Indent every line of the block at least as much as the line that opens it.'
-    )
-    // A closing line that is not indented like the opening one does not close the block.
-    expect(() => normalizeReleaseNotes('- A fix:\n\n  ```js\n  const a = 1\n```')).toThrow(
-      '🚨 the release notes have a code block (line 3:   ```js) that its last line does not close (line 5: ```): that line is indented less than the one that opens the block, so Markdown reads it as the start of another block, which the rest of the changelog would become part of. Indent it like the line that opens the block.'
-    )
-  })
-
-  it('refuses notes that open a code block on the line of an item', () => {
-    expect(() => normalizeReleaseNotes('- ```js\n  a()\n  ```')).toThrow(
-      '🚨 the release notes open a code block on a line that has something else, the start of a list item or its text (line 1: - ```js). Put the line that opens the block on a line of its own, indented under the item like the rest of the block, after a first line of the item that says what the code shows.'
-    )
-    // After the text of an item too.
-    expect(() => normalizeReleaseNotes('- Use `parse()`: ```js\n  parse()\n  ```')).toThrow(
-      'on a line that has something else, the start of a list item or its text (line 1: '
-    )
-    // Three backticks around a few words are inline code.
-    expect(normalizeReleaseNotes('- ```a``` is kept.')).toBe('- ```a``` is kept.')
-  })
-
-  it('refuses notes with HTML, which could take in or hide the older entries', () => {
-    const message =
-      'Markdown copies it as it is, and a tag or a comment that is left open would take in the rest of the changelog. Put it in backticks if it is code (a type like `Promise<string>` is read as a tag), write it in Markdown, or remove it.'
-
-    expect(() => normalizeReleaseNotes('- <!-- note to self\n\n- Faster.')).toThrow(
-      `🚨 the release notes have HTML (line 1: - <!-- note to self, at "<!-- note to self"): ${message}`
-    )
-    // Every line of a block of HTML is named, not only its first.
-    expect(() =>
-      normalizeReleaseNotes(
-        '- One:\n\n  <details>\n  <summary>Example</summary>\n\n  text\n\n  </details>'
-      )
-    ).toThrow(
-      '🚨 the release notes have HTML (line 3:   <details>; line 4:   <summary>Example</summary>; line 8:   </details>): '
-    )
-    // What is wrong in another way is said in the same run.
-    expect(() =>
-      normalizeReleaseNotes(
-        '- A fix.[^1] and a <br>.\n\n[docs]: https://example.com\n\n## [1.2.4](https://example.com)'
-      )
-    ).toThrow(
-      /a changelog entry heading \(line 5: [^\n]+\n\n🚨 the release notes have a footnote \(line 1: [^\n]+\n\n🚨 the release notes define a link for the whole changelog \(line 3: [^\n]+\n\n🚨 the release notes have HTML \(line 1: /
-    )
-    // Every line that has some, in one message.
-    expect(() =>
-      normalizeReleaseNotes('- A line<br>and one.\n\n<details>\n\n- Other.\n\nText\n<?x')
-    ).toThrow(
-      `🚨 the release notes have HTML (line 1: - A line<br>and one., at "<br>"; line 3: <details>; line 8: <?x): ${message}`
-    )
-    for (const notes of [
-      'Fixed.\n\n<pre>',
-      '- x\n\n<details>\n\n- y',
-      '- Returns a Promise<string> now.',
-      '- A line<br>and another.',
-      // After a backslash that is itself escaped.
-      String.raw`- A \\<!-- comment`,
-      // What only some readers of Markdown take for HTML, after a line of text.
-      'Text\n<?x',
-      // A tag that ends the notes: other lines follow it in the changelog.
-      'Text\n\n<pre',
-      'Text\n<![CDATA[ x',
-      '> quoted\n<!DOCTYPE html',
-    ]) {
-      expect(() => normalizeReleaseNotes(notes)).toThrow('🚨 the release notes have HTML (line ')
-    }
-    // Lines that only look like a code block, after spaces that do not indent, hide nothing,
-    // and are told apart from the ones that have text before the marks.
-    expect(() =>
-      normalizeReleaseNotes(
-        `- x\n\n${String.fromCodePoint(0xa0)}\`\`\`\n<pre>\n${String.fromCodePoint(0xa0)}\`\`\``
-      )
-    ).toThrow(
-      /🚨 the release notes have a character that does not show before or after the marks of a code block \(line 3: [^\n]*; line 5: [^\n]*\): a space that is not an ordinary one/
-    )
-    // After the marks that would close a block, too.
-    expect(() =>
-      normalizeReleaseNotes(`- x\n\n  \`\`\`\n  code\n  \`\`\`${String.fromCodePoint(0x20_0b)}`)
-    ).toThrow(
-      /🚨 the release notes have a character that does not show before or after the marks of a code block \(line 5: /
-    )
-    // A line of a block that has nothing but such a space is not a blank line: the block ends
-    // there for Markdown, and the line is named.
-    expect(() =>
-      normalizeReleaseNotes(
-        `- x\n\n  \`\`\`\n  code\n${String.fromCodePoint(0xa0)}\n  more\n  \`\`\``
-      )
-    ).toThrow('with a line that is indented less than it (line 5: ')
-    expect(
-      () =>
-        normalizeReleaseNotes(
-          `- x\n\n${String.fromCodePoint(0xa0)}~~~\n<pre>\n${String.fromCodePoint(0xa0)}~~~`
-        )
-      // The block of HTML goes on to the end: its second line is named too, as the line it is.
-    ).toThrow(/the release notes have HTML \(line 4: <pre>; line 5: [^)]*~~~\)/)
-
-    // HTML that is code, and a link between angle brackets.
-    const notes =
-      '- `<pre>`, `<!--` and `Promise<string>` are code, <https://example.com> is a link, \\<!-- is text:\n\n  ```html\n  <!--\n  ```'
-
-    expect(normalizeReleaseNotes(notes)).toBe(notes)
-  })
-
-  it('refuses notes that define a link, which would change the older entries', () => {
-    for (const definition of [
-      '[thing]: https://example.com',
-      '> [a b]: <x>',
-      // Whatever follows the label: a title with quotes or a bracket that are escaped, or
-      // words that make the line no definition at all.
-      String.raw`[thing]: https://example.com (a"b'c\)d)`,
-      '- [options]: the object passed to the parser.',
-    ]) {
-      expect(() => normalizeReleaseNotes(`- A fix.\n\n${definition}`)).toThrow(
-        String.raw`🚨 the release notes define a link for the whole changelog (line 3: ${definition}): a line "[label]: url" changes every "[label]" of the older entries. Write the link where it is used: [text](url). A line that starts with words in brackets and is not meant as a link is to start in another way: the words in backticks, or "\[" for the bracket.`
-      )
-    }
-
-    // Code that is only indented is told to go in a block with marks, where it is accepted.
-    for (const code of [
-      '- An example:\n\n      const options = {\n        [key]: value,\n      }',
-      '    const options = {\n      [key]: value,\n    }',
-    ]) {
-      expect(() => normalizeReleaseNotes(code)).toThrow(
-        String.raw`or "\[" for the bracket. A line of code goes in a code block with marks (` +
-          '``` on a line of its own before and after the code): code that is only indented is not read as code here.'
-      )
-    }
-    expect(
-      normalizeReleaseNotes(
-        '- An example:\n\n  ```js\n  const options = {\n    [key]: value,\n  }\n  ```'
-      )
-    ).toContain('[key]: value,')
-
-    // A footnote, which GitHub numbers with those of the older entries: its definition is
-    // found as one, and its reference too.
-    for (const footnote of [
-      '- A fix[^1].',
-      '- A fix [^note] and more.',
-      '[^1] : spaced',
-      // Its definition, in a quote of a list item, or with a bracket that is escaped.
-      '  [^1]: A footnote.',
-      '- > [^1]: Two words.',
-      String.raw`[^a\]b]: Two words.`,
-    ]) {
-      expect(() => normalizeReleaseNotes(`- One.\n\n${footnote}`)).toThrow(
-        `🚨 the release notes have a footnote (line 3: ${footnote}): GitHub numbers the footnotes of the whole changelog together, so one in the notes changes those of the older entries, and it is not rendered in the release. Write what it says in the item itself and take out both its mark and its text, or put it in backticks if it is code (part of a regular expression, for instance).`
-      )
-    }
-    // The text of a footnote is refused in code too, and after a line that closes a block
-    // for Markdown: what is code is not read in the same way by everything.
-    for (const notes of [
-      '- One:\n\n  ```\n  [^abc]: text\n  ```',
-      '- One:\n\n  ```\n  code\n    ```\n  [^abc]: text\n  ```',
-      '- One `[^abc]: text`.',
-    ]) {
-      expect(() => normalizeReleaseNotes(notes)).toThrow(
-        /the release notes have (?:code that reads like the text of a footnote|a code block that is never closed)/
-      )
-    }
-    // In code, the line is named with what reads like one, and is not told to go in backticks.
-    expect(() =>
-      normalizeReleaseNotes('- One:\n\n  ```js\n  const r = /[^a]:/ || /[^b]/\n  ```')
-    ).toThrow(
-      '🚨 the release notes have code that reads like the text of a footnote (line 4:   const r = /[^a]:/ || /[^b]/, at "[^a]:"): a line that has "[^" and, further on, "]:" is refused in code too, whatever is between them, since GitHub decides what is code and numbers the footnotes of the whole changelog together. Show that example in another way, or put the two on different lines where the code allows it.'
-    )
-    // Whatever its label is made of, and whatever would hide it from a reader of code: a
-    // space that is not one for GitHub, inline code that starts in the label, a fence that
-    // does not close a block for GitHub because of what follows it.
-    for (const notes of [
-      `- A fix[^${String.fromCodePoint(0xa0)}x].\n\n[^${String.fromCodePoint(0xa0)}x]: A note.`,
-      `- A fix[^${String.fromCodePoint(0xa0)}x\`].\n\n[^${String.fromCodePoint(0xa0)}x\`]: a note\` here.`,
-      `- One:\n\n\`\`\`\n\`\`\`${String.fromCodePoint(0xa0)}\n\`\`\`\n[^${String.fromCodePoint(0xa0)}x]: a note here.\n\`\`\`\n\`\`\`${String.fromCodePoint(0xa0)}\n\`\`\``,
-    ]) {
-      expect(() => normalizeReleaseNotes(notes)).toThrow(
-        /🚨 the release notes have (?:a footnote|code that reads like the text of a footnote) \(/
-      )
-    }
-    // Only spaces and tabs can follow the fence that closes a block.
-    expect(
-      readCodeBlockLines(['```', `\`\`\`${String.fromCodePoint(0xa0)}`, '```\t ', 'text'])
-    ).toStrictEqual(['opening', 'content', 'closing', 'outside'])
-    // Every block that is wrong is said in one run: one opened on the line of its item and
-    // one in a quote, one with a line indented less than it and one that is never closed.
-    expect(() =>
-      normalizeReleaseNotes('- ```js\n  a()\n  ```\n- Two:\n\n  > ```js\n  > b()\n  > ```')
-    ).toThrow(
-      /a code block in a quote \(line 6: [^\n]+\n\n🚨 the release notes open a code block on a line that has something else, the start of a list item or its text \(line 1: /
-    )
-    expect(() =>
-      normalizeReleaseNotes('- One:\n\n    ```js\n  a()\n    ```\n\n- Two:\n\n  ```js\n  b()')
-    ).toThrow(
-      /with a line that is indented less than it \(line 4: [^\n]+\n\n🚨 the release notes have a code block that is never closed \(line 9: /
-    )
-    // A block in a quote does not keep the others from being read.
-    expect(() =>
-      normalizeReleaseNotes(
-        '- One:\n\n  > ```js\n  > a()\n  > ```\n\n- Two:\n\n    ```js\n  b()\n    ```'
-      )
-    ).toThrow(
-      /a code block in a quote \(line 3: [^\n]+\n\n🚨 the release notes have a code block \(line 9: [^\n]+ with a line that is indented less than it \(line 10: /
-    )
-    // A code block in a quote is not something the checks follow.
-    expect(() => normalizeReleaseNotes('> Example:\n>\n> ```js\n> const a = 1\n> ```')).toThrow(
-      '🚨 the release notes have a code block in a quote (line 3: > ```js; line 5: > ```), which this release cannot check. Take the block out of the quote: put it under a list item, indented like the text of the item.'
-    )
-
-    // The mark and the text of a footnote are named together.
-    expect(() => normalizeReleaseNotes('- A fix.[^1]\n\n  [^1]: On every engine.')).toThrow(
-      '🚨 the release notes have a footnote (line 1: - A fix.[^1]; line 3:   [^1]: On every engine.): '
-    )
-    // A definition and the links by reference are each named for what they are, in one run,
-    // whether one uses the other or not.
-    for (const reference of ['- See [the docs][docs].', '- It read rows[0][1] as undefined.']) {
-      expect(() => normalizeReleaseNotes(`${reference}\n\n[docs]: https://example.com`)).toThrow(
-        '🚨 the release notes define a link for the whole changelog (line 3: [docs]: https://example.com): a line "[label]: url" changes every "[label]" of the older entries. Write the link where it is used: [text](url). A line that starts with words in brackets and is not meant as a link is to start in another way: the words in backticks, or "\\[" for the bracket.\n\n' +
-          `🚨 the release notes have a link by reference (line 1: ${reference}): its address would be on a line of its own, "[label]: url", which the notes cannot have. Write the address in the link, [text](url), or put it in backticks if it is code (two pairs of brackets in a row).`
-      )
-    }
-    // Every line that has a link by reference is named.
-    expect(() => normalizeReleaseNotes('- See [the docs][docs].\n- And [more][].')).toThrow(
-      '🚨 the release notes have a link by reference (line 1: - See [the docs][docs].; line 2: - And [more][].): '
-    )
-    // Each line is named for what it is: the text of a footnote is not also a definition.
-    expect(() =>
-      normalizeReleaseNotes(
-        '- A fix.[^1]\n\n[^1]: A note.\n[docs]: https://example.com\n[more]: <https://example.com>'
-      )
-    ).toThrow(
-      /have a footnote \(line 1: - A fix\.\[\^1\]; line 3: \[\^1\]: A note\.\): [^\n]+\n\n🚨 the release notes define a link for the whole changelog \(line 4: \[docs\]: https:\/\/example\.com; line 5: \[more\]: <https:\/\/example\.com>\): /
-    )
-    // A link by reference could only be defined on a line the notes cannot have.
-    for (const reference of [
-      '- See [the docs][docs].',
-      '- See [the docs][].',
-      // After a backslash that is itself escaped, and around inline code.
-      String.raw`- See \\[the docs][docs].`,
-      '- See [`the docs`][docs].',
-    ]) {
-      expect(() => normalizeReleaseNotes(reference)).toThrow(
-        `🚨 the release notes have a link by reference (line 1: ${reference}): its address would be on a line of its own, "[label]: url", which the notes cannot have. Write the address in the link, [text](url), or put it in backticks if it is code (two pairs of brackets in a row).`
-      )
-    }
-
-    // A label on more than one line, which only the parser finds.
-    for (const definition of [
-      '[\nthing]: https://example.com',
-      '- [\n  thing]: https://example.com',
-    ]) {
-      expect(() => normalizeReleaseNotes(`- A fix.\n\n${definition}`)).toThrow(
-        '🚨 the release notes define a link for the whole changelog (line 4: '
-      )
-    }
-
-    // Brackets and a colon followed by a sentence are text.
-    const notes =
-      '- A [link](https://example.com), a [word]: and `[x]: y` in code.\n- \\[options]: the object passed to `getProperties`, and `[^a-z]` and `matrix[0][1]` in code.'
-
-    expect(normalizeReleaseNotes(notes)).toBe(notes)
-  })
-
-  it('keeps the indentation of the first line of the notes, which can be code', () => {
-    expect(normalizeReleaseNotes('\n\n    code\n\ntext\n')).toBe('    code\n\ntext')
-
-    const changelog = `# Changelog\n\n${ENTRY_HEADING}\n\n    code\n\ntext\n`
-
-    expect(extractReleaseNotes(changelog, '1.2.4').startsWith('    code\n\ntext\n')).toBe(true)
-    // Backticks that open and close on one line, at its end, are inline code.
-    expect(normalizeReleaseNotes('- See ```js```')).toBe('- See ```js```')
-  })
-
-  it(
-    'gives the last word to how Markdown renders the changelog',
-    () => {
-      const workspace = createWorkspace('.', ENVIRONMENT)
-      /**
-       * Ask how Markdown reads notes and renders the changelog with them.
-       *
-       * @param notes - The release notes.
-       * @param previous - The changelog before the release.
-       * @param changelogs - The changelog with the entry of the release.
-       * @param formattedNotes - The notes as prettier would write them, when that matters.
-       *
-       * @returns What is wrong with the notes, or with what they do to the rest of the page.
-       */
-      const judge = (
-        notes: string,
-        previous: string,
-        changelogs: string[],
-        formattedNotes = ''
-      ): string | undefined => {
-        const hazards = markdown.findRenderingHazards(
-          workspace,
-          notes,
-          formattedNotes,
-          previous,
-          changelogs
-        )
-        return hazards.notes ?? hazards.page
-      }
-      // An older entry with words between brackets, which a definition would make a link.
-      const previousChangelog = `${INITIAL_CHANGELOG}\n- Old [thing].\n`
-      /**
-       * Add the entry of version 1.2.4 to that changelog.
-       *
-       * @param notes - The notes of the entry.
-       *
-       * @returns The changelog with the entry, as it is before it is formatted.
-       */
-      const withNotes = (notes: string): string =>
-        insertChangelogEntry(previousChangelog, '1.2.4', `${ENTRY_HEADING}\n\n${notes}\n`)
-      const definition = '- One.\n\n[thing]: https://example.com'
-      const hiddenComment = '- One:\n\n  ```\n  x\n   ```\t\n  <!-- hidden\n  ```'
-
-      expect(judge(NOTES, previousChangelog, [withNotes(NOTES)])).toBeUndefined()
-      // A definition is found as Markdown finds it, whatever its parts are and wherever they
-      // are: here with its label on the line after its bracket, under an item.
-      const splitDefinition = '- One.\n\n  [\nthing]: https://example.com'
-
-      const definitions: [notes: string, lineNumber: number, line: string][] = [
-        [definition, 3, '[thing]: https://example.com'],
-        [splitDefinition, 3, '  ['],
-      ]
-
-      for (const [notes, lineNumber, line] of definitions) {
-        expect(judge(notes, previousChangelog, [withNotes(notes)])).toBe(
-          `🚨 the release notes define a link for the whole changelog (line ${String(lineNumber)}: ${line}): what starts on that line is read as a definition, "[label]: url", in a way that only reading the notes as Markdown shows (its parts can be on several lines). It changes every "[label]" of the changelog. Write the link where it is used: [text](url).`
-        )
-      }
-
-      // What comes before the entries has to render as it did, like the entries.
-      const titledChangelog = previousChangelog.replace(
-        '# Changelog\n',
-        () => '# Changelog\n\nAbout [thing].\n'
-      )
-      const titledRelease = insertChangelogEntry(titledChangelog, '1.2.4', renderEntry(NOTES))
-      const olderEntriesMessage =
-        '🚨 with these release notes, the older entries of CHANGELOG.md, or what comes before its entries, would not render as they do now: the notes leave something open that takes them in, or change what they mean (a code block that is not closed, a list or a quote that goes on, a link definition "[label]: url", however it is written). Check that every code block of the notes is closed and indented under its item, that the notes end with a complete item, and that no line defines a link.'
-
-      expect(judge(NOTES, titledChangelog, [titledRelease])).toBeUndefined()
-      expect(
-        judge(NOTES, titledChangelog, [
-          titledRelease.replace('About [thing].', () => 'About thing.'),
-        ])
-      ).toBe(olderEntriesMessage)
-      expect(judge(hiddenComment, previousChangelog, [withNotes(hiddenComment)])).toBe(
-        '🚨 the release notes have something Markdown reads as HTML, in a way that only rendering them shows: Markdown copies it as it is, and a tag or a comment that is left open would take in the rest of the changelog. Look for a "<" outside backticks, or in a code block that ends sooner than it seems to (a line that closes it, written another way), and put the code in backticks or remove it.'
-      )
-
-      // The older entries have to be the end of what is rendered, not only a part of it, and
-      // to be the same from their first characters.
-      expect(
-        judge(NOTES, previousChangelog, [
-          `${withNotes(NOTES)}\n- An item after the older entries.\n`,
-        ])
-      ).toContain('would not render as they do now')
-      const olderLink = `${REPOSITORY_URL}/compare/v1.2.2`
-      const changedOlderLink = withNotes(NOTES).replace(olderLink, () => olderLink.toUpperCase())
-
-      expect(changedOlderLink).not.toBe(withNotes(NOTES))
-      expect(judge(NOTES, previousChangelog, [changedOlderLink])).toContain(
-        'would not render as they do now'
-      )
-
-      // A title that does not render the same by itself: it uses a link an entry defines.
-      const linkedTitleChangelog = `# Changelog\n\nSee [thing].\n\n## [1.2.3](${REPOSITORY_URL}/compare/v1.2.2...v1.2.3) (2026-01-01)\n\n- Old.\n\n[thing]: https://example.com\n`
-
-      const linkedTitleRelease = insertChangelogEntry(
-        linkedTitleChangelog,
-        '1.2.4',
-        renderEntry(NOTES)
-      )
-
-      expect(judge(NOTES, linkedTitleChangelog, [linkedTitleRelease])).toBeUndefined()
-
-      // A release, dry run or not, asks the rendering last, with the changelog as it is
-      // written and as it is formatted, and stops on what it says.
-      const repository = createRepository()
-      const stateBefore = getState(repository)
-      // A definition that only shows once prettier has put its parts on one line.
-      expect(
-        judge(NOTES, previousChangelog, [withNotes(NOTES)], '- One.\n\n2. [some words]: /url')
-      ).toBe(
-        '🚨 once formatted, the release notes define a link for the whole changelog (line 3: 2. [some words]: /url, as prettier writes it): the notes have it in parts, on several lines, which GitHub reads as a definition, "[label]: url". It changes every "[label]" of the changelog. Find the lines of the notes that have those words, and write the link where it is used: [text](url).'
-      )
-
-      // A heading that renders like the one of an entry, in spellings only rendering shows.
-      const link = '(https://example.com/compare/v1.2.3...v1.2.4)'
-      for (const heading of [
-        `## [1&#46;2.4]${link} (2026-03-04)`,
-        String.raw`# [1\.2.4]${link}`,
-        `## ${String.fromCodePoint(0x200b)}[1.2.4]${link}`,
-        `## [ 1.2.4]${link}`,
-        `*[1.2.4]${link}*\n===`,
-        // With what GitHub alone takes out of the text or makes a link of.
-        `## ~~[1.2.4]${link}~~`,
-        '## 1.2.4@example.com',
-      ]) {
-        const notes = `- One.\n\n${heading}\n\n- Two.`
-
-        expect(judge(notes, previousChangelog, [withNotes(notes)])).toBe(
-          `🚨 the release notes have a heading that renders like the heading of a changelog entry (line 3: ${heading.split('\n', 1)[0]}): a heading of the first or second level that starts with a version, however it is written (with an entity, an escape, a character that does not show, a line break). Remove it: the release writes the heading of the entry itself.`
-        )
-      }
-      // One that only prettier makes a heading, and those that are not one of an entry.
-      expect(judge(NOTES, previousChangelog, [withNotes(NOTES)], `-\n\n[1.2.4]${link}\n---`)).toBe(
-        `🚨 once formatted, the release notes have a heading that renders like the heading of a changelog entry (line 3: [1.2.4]${link}, as prettier writes it): the notes have a version and a line under it that prettier writes as a heading (after a list item that is empty). Remove those lines: the release writes the heading of the entry itself.`
-      )
-      for (const heading of [
-        `### [1.2.4]${link}`,
-        '## Version 1.2.4',
-        `## Since [the last one]${link}, 1.2.4`,
-        `- An item about [1.2.4]${link}.`,
-      ]) {
-        const notes = `- One.\n\n${heading}\n\n- Two.`
-
-        expect(judge(notes, previousChangelog, [withNotes(notes)])).toBeUndefined()
-      }
-
-      const rendering = jest
-        .spyOn(markdown, 'findRenderingHazards')
-        .mockReturnValue({ notes: undefined, page: '🚨 refused by the rendering' })
-
-      for (const isDryRun of [true, false]) {
-        expect(() => releaseIn(repository, 'patch', { isDryRun })).toThrow(
-          '🚨 refused by the rendering'
-        )
-      }
-
-      expect(rendering).toHaveBeenCalledTimes(2)
-      expect(rendering.mock.calls[0].slice(1, 4)).toStrictEqual([
-        NOTES.trimEnd(),
-        NOTES.trimEnd(),
-        INITIAL_CHANGELOG,
-      ])
-      expect(rendering.mock.calls[0][4]).toHaveLength(2)
-
-      rendering.mockRestore()
-
-      expect(getState(repository)).toStrictEqual(stateBefore)
-    },
-    COMMAND_TIMEOUT
-  )
-
-  it('refuses a character that does not show and would stop the changelog being read as text', () => {
-    expect(() => normalizeReleaseNotes(`- item one${String.fromCodePoint(0)}\n- item two`)).toThrow(
-      '🚨 the release notes have a control character (U+0000, line 1: - item one<U+0000>): it does not show, and with some of them GitHub and git stop reading CHANGELOG.md as text. Delete it.'
-    )
-    expect(() => normalizeReleaseNotes(`- item\n- two${String.fromCodePoint(0x7f)}`)).toThrow(
-      'a control character (U+007F, line 2: - two<U+007F>)'
-    )
-    // A tab is not one.
-    expect(normalizeReleaseNotes('- item\tone')).toBe('- item\tone')
-  })
-
-  it('names the lines that have HTML, not those that have the same words', () => {
-    for (const [notes, places] of [
-      // The same tag in backticks on a line above.
-      ['- Use `<br>` for breaks.\n- Fix <br> handling.', 'line 2: - Fix <br> handling., at "<br>"'],
-      // The same line twice.
-      [
-        '- Fix <br> here.\n- Fix <br> here.',
-        'line 1: - Fix <br> here., at "<br>"; line 2: - Fix <br> here., at "<br>"',
-      ],
-      // What a block of HTML holds, in words that an item above has too.
-      [
-        '- Fixed parsing.\n\n  <details>\n  Fixed\n  </details>',
-        'line 3:   <details>; line 4:   Fixed; line 5:   </details>',
-      ],
-      [
-        '- An x.\n- Fix <!--\n  x\n  --> y.',
-        'line 2: - Fix <!--, at "<!--"; line 3:   x; line 4:   --> y., at "-->"',
-      ],
-      // The same tag where it is no tag: escaped, the address of a link, in code on two lines.
-      [
-        '- A <b>x</b>.\n- B \\<b> c.\n- D <b>y</b> <i>z</i>.',
-        'line 1: - A <b>x</b>., at "<b>" and "</b>"; line 3: - D <b>y</b> <i>z</i>., at "<b>" and "</b>" and "<i>" and "</i>"',
-      ],
-      [
-        '- A <b>x</b>.\n- B [link](<b>).\n- D <b>y</b>.',
-        'line 1: - A <b>x</b>., at "<b>" and "</b>"; line 3: - D <b>y</b>., at "<b>" and "</b>"',
-      ],
-      [
-        '- A <br/> b `c\n  <br/> d`.\n- E <br/> <i>x</i>.',
-        'line 1: - A <br/> b `c, at "<br/>"; line 3: - E <br/> <i>x</i>., at "<br/>" and "<i>" and "</i>"',
-      ],
-      // In code that is only indented, before the line that has it.
-      [
-        'Some text:\n\n    <b>indented</b>\n\n- Real <b>bold</b>.',
-        'line 5: - Real <b>bold</b>., at "<b>" and "</b>"',
-      ],
-      // Between backticks that are escaped.
-      [
-        '- Use `<b>` for bold.\n- Escaped \\`<b>\\` is a tag.',
-        'line 2: - Escaped \\`<b>\\` is a tag., at "<b>"',
-      ],
-      // A block of HTML that holds what a code block above has too.
-      [
-        '- Example:\n\n  ```js\n  const b = 1\n  ```\n\n- Then:\n\n  <details>\n  ```\n  const b = 1\n  ```\n  </details>',
-        'line 9:   <details>; line 10:   ```; line 11:   const b = 1; line 12:   ```; line 13:   </details>',
-      ],
-      // A tag on two lines.
-      [
-        '- A <a\n  href="/help">Help</a> link.',
-        'line 1: - A <a, at "<a"; line 2:   href="/help">Help</a> link., at "href="/help">" and "</a>"',
-      ],
-    ]) {
-      expect(() => normalizeReleaseNotes(notes)).toThrow(
-        `🚨 the release notes have HTML (${places}): `
-      )
-    }
-  })
-
-  it('names a line that has several tags once, with each of them', () => {
-    expect(() =>
-      normalizeReleaseNotes('- Accepts a Promise<Buffer> and returns a Promise<Properties>.')
-    ).toThrow(
-      '🚨 the release notes have HTML (line 1: - Accepts a Promise<Buffer> and returns a Promise<Properties>., at "<Buffer>" and "<Properties>"): '
-    )
-  })
-
-  it('refuses a table, after which GitHub does not read the notes as Markdown alone does', () => {
-    // Every way to write the line that makes a table for GitHub, under its first row.
-    for (const row of [
-      '| --- | --- |',
-      '--- | ---',
-      '-|-',
-      ':-: | -:',
-      '|-',
-      ':--',
-      ':-:',
-      '-- |',
-      '\t--\t|\t--',
-      '   -- | --',
-    ]) {
-      expect(() => normalizeReleaseNotes(`- Sizes:\n\n  | a | b |\n  ${row}\n  | 1 | 2 |`)).toThrow(
-        `🚨 the release notes have a table (line 4:   ${row}): a line that has only hyphens with bars or colons (such as "| --- |") makes a table of the lines around it, and GitHub reads what follows a table in its own way, which this release cannot check. Write each row as an item of the list ("- name: value"). If the line is not part of a table, remove it, or put what it shows in backticks.`
-      )
-    }
-    // In a quote and under any item, and every such line is named.
-    expect(() =>
-      normalizeReleaseNotes('- > a | b\n  > -- | --\n\n1. c | d\n   :- | -:\n* e\n+ > f |\n  > - |')
-    ).toThrow('a table (line 2:   > -- | --; line 5:    :- | -:; line 8:   > - |): ')
-    // In a code block too: what a block is does not decide whether the line is refused.
-    expect(() => normalizeReleaseNotes('- One:\n\n  ```md\n  | a |\n  | - |\n  ```')).toThrow(
-      '🚨 the release notes have, in a code block, a line that would make a table outside of a code block (line 5:   | - |): a line that has only hyphens with bars or colons is refused wherever it is, since GitHub reads what follows a table in its own way, which this release cannot check. Show that line in backticks in the text of an item, or give another example.'
-    )
-    // Both in the same notes: each is told what it is.
-    expect(() =>
-      normalizeReleaseNotes(
-        '- Sizes:\n\n  | a |\n  | - |\n\n- One:\n\n  ```properties\n  -:\n  ```'
-      )
-    ).toThrow(
-      /^🚨 the release notes have a table \(line 4: {3}\| - \|\): .+\n\n🚨 the release notes have, in a code block, a line that would make a table outside of a code block \(line 9: {3}-:\): /
-    )
-    // A bar, a hyphen or a colon in a line that has something else makes no table.
-    for (const notes of [
-      '- A bar | in the text of an item.',
-      '- The option takes `a|b`, and `| --- |` is in backticks.',
-      '- Smaller: 3.1 kB - 2.9 kB.',
-      '- A key made of separators, `-:`, is read again, and one shown alone:\n  `:-`',
-      '- A colon or a bar alone on its line\n  :\n  |\n  makes no table.',
-      '- One:\n\n  ```properties\n  key : value\n  other = a | b\n  ```',
-    ]) {
-      expect(normalizeReleaseNotes(notes)).toBe(notes)
-    }
-  })
-
-  it('refuses a code block whose last line is code for Markdown', () => {
-    expect(() => normalizeReleaseNotes('- One:\n\n  ```\n  code\n      ```')).toThrow(
-      '🚨 the release notes have a code block (line 3:   ```) whose last line is indented much more than it (line 5:       ```): Markdown reads that line as code, not as the end of the block, and the rest of the changelog would become part of it. Indent it like the line that opens the block.'
-    )
-    // Indented a little more, it closes the block for Markdown too.
-    expect(normalizeReleaseNotes('- One:\n\n  ```\n  code\n     ```')).toBe(
-      '- One:\n\n  ```\n  code\n     ```'
-    )
-  })
-
-  it('refuses notes that nest too deep to be read', () => {
-    expect(() => normalizeReleaseNotes(`- ${'> '.repeat(3000)}x`)).toThrow(
-      '🚨 the release notes could not be read as Markdown ('
-    )
-  })
-
-  it('refuses an entry heading in the notes, however it is written', () => {
-    for (const heading of [
-      ' ## [9.9.9](https://x/compare/a...b)',
-      '##\t[9.9.9](https://x/compare/a...b)',
-      '[9.9.9](https://x/compare/a...b)\n---',
-      // Underlined and indented: formatting takes the indentation out.
-      '  [9.9.9](https://x/compare/a...b) (2026-03-04)\n  ---',
-      ' [9.9.9](https://x/compare/a...b)\n===',
-    ]) {
-      expect(() => normalizeReleaseNotes(`- An item.\n\n${heading}\n\n- Another.`)).toThrow(
-        `🚨 the release notes have a heading in the form of a changelog entry heading (line 3: ${heading.split('\n', 1)[0]})`
-      )
-    }
-  })
-
-  it('refuses notes that change how the older entries are read', () => {
-    const olderEntry = `## [1.2.3](${REPOSITORY_URL}/compare/v1.2.2...v1.2.3) (2026-01-01)\n\n- Old [thing].\n`
-    const previousChangelog = `# Changelog\n\n${olderEntry}`
-    const message =
-      '🚨 with these release notes, the older entries of CHANGELOG.md would not be read as they are now: the notes leave something open that takes them in, or change what they mean (a code block that is not closed, a list or a quote that goes on, a link definition). Check that every code block of the notes is closed and indented under its item, and that the notes end with a complete item.'
-
-    expect(() => {
-      assertOlderEntriesKept(
-        previousChangelog,
-        insertChangelogEntry(previousChangelog, '1.2.4', renderEntry(NOTES))
-      )
-    }).not.toThrow()
-    // A changelog without an entry has nothing to keep.
-    expect(() => {
-      assertOlderEntriesKept('# Changelog\n', `# Changelog\n\n${renderEntry(NOTES)}`)
-    }).not.toThrow()
-    for (const notes of [
-      // A block that is left open, and a definition that makes a link of words of the older
-      // entries: the other checks would refuse both first.
-      '- A fix:\n\n```\ncode',
-      '- A fix.\n\n[thing]: https://example.com',
-    ]) {
-      const entry = `${ENTRY_HEADING}\n\n${notes}\n`
-
-      expect(() => {
-        assertOlderEntriesKept(
-          previousChangelog,
-          insertChangelogEntry(previousChangelog, '1.2.4', entry)
-        )
-      }).toThrow(message)
-    }
-  })
-
-  it(
-    'refuses, in a dry run too, what only formatting the changelog shows',
-    () => {
-      const repository = createRepository()
-      const stateBefore = getState(repository)
-
-      // Prettier reads this as a block of mathematics that is never closed, and closes it
-      // after the older entries.
-      for (const isDryRun of [true, false]) {
-        expect(() =>
-          releaseIn(repository, 'patch', { isDryRun, notes: '- One.\n\n$$\nx' })
-        ).toThrow(
-          '🚨 once CHANGELOG.md is formatted with prettier, the release notes would change its older entries, or would not be read as one entry: prettier reads something in them in its own way (a line of "$$" opens a block of mathematics, a code block can end on another line than it seems to). Write that part of the notes more plainly.\n   What the check said: 🚨 CHANGELOG.md would not keep its older entries as they were, once formatted.'
-        )
-      }
-
-      // A definition in parts after a table, in a quote or in a nested list: GitHub ends the
-      // table there and reads a definition, where Markdown alone reads one paragraph. The
-      // table is what is refused: without one, both read the notes as the same blocks.
-      for (const notes of [
-        '| a |\n| - |\n| x |\n2. [some\n   words]: /url',
-        '- > | a |\n  > | - |\n  [some\n  words]: https://example.com',
-        '- - | a |\n    | - |\n  [some\n  words]: https://example.com',
-        '1. > | a |\n   > | - |\n   [some\n   words]:\n   https://example.com',
-      ]) {
-        for (const isDryRun of [true, false]) {
-          expect(() => releaseIn(repository, 'patch', { isDryRun, notes })).toThrow(
-            /^🚨 the release notes have a table \(line 2: [\t >]*\| - \|\): /
-          )
-        }
-      }
-
-      expect(getState(repository)).toStrictEqual(stateBefore)
-
-      // A changelog that prettier would change by itself says so, whatever the notes are.
-      commitFile(repository, 'CHANGELOG.md', `${INITIAL_CHANGELOG}\n* Old.\n`)
-      pushMain(repository)
-
-      expect(() => releaseIn(repository, 'patch', { isDryRun: true })).toThrow(
-        '🚨 CHANGELOG.md is not formatted with prettier, so the release cannot tell what its notes would change in it. Run `npx prettier --write CHANGELOG.md`, commit the result, then release.'
-      )
-    },
-    COMMAND_TIMEOUT
-  )
-
-  it('reads the older entries in their changelog, whose title can define their links', () => {
-    const previousChangelog = `# Changelog\n\n[docs]: https://example.com/docs\n\n## [1.2.3](${REPOSITORY_URL}/compare/v1.2.2...v1.2.3) (2026-01-01)\n\n- See [docs].\n`
-
-    expect(() => {
-      assertOlderEntriesKept(
-        previousChangelog,
-        insertChangelogEntry(previousChangelog, '1.2.4', renderEntry(NOTES))
-      )
-    }).not.toThrow()
-  })
-
-  it('refuses a caret in the notes of a changelog that has footnotes', () => {
-    const withFootnotes = `${INITIAL_CHANGELOG}\n- Old[^note].\n\n[^note]: A footnote.\n`
-
-    // Spellings GitHub reads as a reference to that footnote, and a look at the text does not.
-    for (const notes of [
-      '- Fixed a bug \\`x [^note] ` here.',
-      '- See [&#94;note] here.',
-      String.raw`- See [\^note] here.`,
-      '- See [&Hat;note].',
-      '- See [&#x5E;note].',
-      '- Now 2^8.',
-    ]) {
-      expect(findFootnoteHazard(notes, withFootnotes)).toBe(
-        `🚨 CHANGELOG.md has the text of a footnote (its line 7: [^note]: A footnote.), and the release notes have a caret (line 1: ${notes}). GitHub numbers the footnotes of the whole file together and reads a "[^label]" in more spellings than can be told from the text, so a caret in the notes could change the footnotes of the older entries. Write that part of the notes without a "^" (in words, or with another example), or take that line out of CHANGELOG.md in a commit of its own first (it counts even when it is an example in a code block).`
-      )
-    }
-    // The footnote of the changelog can be under an item, or in a quote.
-    for (const footnote of [
-      '  [^1]: Under an item.',
-      '> [^1]: In a quote.',
-      '- [^1]: In an item.',
-    ]) {
-      expect(
-        findFootnoteHazard('- Now 2^8.', `${INITIAL_CHANGELOG}\n- Old[^1].\n\n${footnote}\n`)
-      ).toContain(`CHANGELOG.md has the text of a footnote (its line 7: ${footnote})`)
-    }
-
-    // Notes without a caret, and a changelog without footnotes.
-    expect(findFootnoteHazard(NOTES, withFootnotes)).toBeUndefined()
-    expect(
-      findFootnoteHazard('- Now 2^8, and `[^a-z]` in code.', INITIAL_CHANGELOG)
-    ).toBeUndefined()
-  })
-
-  it('refuses a changelog whose older entries are not what they were', () => {
-    const olderEntry = `## [1.2.3](${REPOSITORY_URL}/compare/v1.2.2...v1.2.3) (2026-01-01)\n\n- Old.\n`
-    const previousChangelog = `# Changelog\n\n${olderEntry}`
-    const changelog = `# Changelog\n\n${ENTRY_HEADING}\n\n- New.\n\n${olderEntry}`
-
-    expect(() => {
-      assertChangelogEntryAdded(previousChangelog, changelog, '1.2.4')
-    }).not.toThrow()
-    // What prettier does of a code block the notes left open: it closes it after everything.
-    expect(() => {
-      assertChangelogEntryAdded(previousChangelog, `${changelog}\n\`\`\`\n`, '1.2.4')
-    }).toThrow(
-      '🚨 CHANGELOG.md would not keep its older entries as they were, once formatted. Either the file was not formatted with prettier before the release, or the release notes leave something open that takes the older entries in (a code block, a list)'
-    )
-    expect(() => {
-      assertChangelogEntryAdded(previousChangelog, changelog.replace('- Old.', '  - Old.'), '1.2.4')
-    }).toThrow('would not keep its older entries as they were')
-  })
-})
 
 describe('release notes rules', () => {
   it('accept notes in the expected form', () => {
@@ -2979,12 +2271,11 @@ describe('release notes rules', () => {
       `1: A heading needs a space after its "#" marks. ${ALLOWED_HEADINGS}.${HEADING_HINT}`,
     ])
     expect(problemsOf('### Bug Fixes\n\n- One.\n  # Two')).toStrictEqual([
-      `4: Markdown reads this line as a heading, and a heading starts at the beginning of its line. ${ALLOWED_HEADINGS}.${HEADING_ADVICE}`,
+      `4: This line reads as a heading, and a heading starts at the beginning of its line. ${ALLOWED_HEADINGS}.${HEADING_ADVICE}`,
     ])
-    // A heading made by the line under it is reported once, for both lines.
+    // A title with a line under it is not a heading: it is text that is in no section.
     expect(problemsOf('Bug Fixes\n---------\n\n- One.\n\nOther\n=====\n\n- Two.')).toStrictEqual([
-      `1: With the line under it, Markdown reads this line as a heading. A heading is written on one line, with "###" before its title. ${ALLOWED_HEADINGS}.${HEADING_HINT}`,
-      `6: With the line under it, Markdown reads this line as a heading. A heading is written on one line, with "###" before its title. ${ALLOWED_HEADINGS}.${HEADING_ADVICE}`,
+      `1: The notes start with one of the headings ${HEADING_LIST}. This line, and the 5 lines of text after it, are not in a section: put what is there under one, as list items ("- …").`,
     ])
     // So is a heading with a name the section has elsewhere.
     expect(problemsOf('### fixed\n\n- One.')).toStrictEqual([
@@ -3083,11 +2374,9 @@ describe('release notes rules', () => {
       // A rule whose marks have spaces between them, which is one after "- " too.
       `14: ${UNDERLINE}`,
       `15: ${UNDERLINE}`,
-      // A heading after a list marker is one inside the item, nested or not.
-      `16: ${ITEM_HEADING}`,
-      `17: ${ITEM_HEADING}`,
-      `18: ${ITEM_HEADING}`,
-      `19: ${ITEM_HEADING}`,
+      // What follows "- " is the text of an item, whatever it starts with; another marker
+      // is not one, under an item either.
+      `18: ${OTHER_MARKER}`,
     ])
     // A "#" that Markdown does not read as a heading is the text of its item.
     expect(
@@ -3169,11 +2458,11 @@ describe('release notes rules', () => {
     expect(
       problemsOf('### Bug Fixes\n\n- An item:\n\n  ```\n  code\n\n### Other\n\n- Fix #12.')
     ).toStrictEqual([`5: ${CODE_NEVER_CLOSED}`])
-    // A closing line that is not indented like the opening one does not close the block, and
-    // a line of the code that is indented less than the block ends it for Markdown.
-    expect(problemsOf('### Bug Fixes\n\n- An item:\n\n  ```js\n  const a = 1\n```')).toStrictEqual([
-      `5: ${CODE_NEVER_CLOSED}`,
-    ])
+    // The line that closes a block does so wherever it starts; a line of the code cannot
+    // be indented less than the block.
+    expect(problemsOf('### Bug Fixes\n\n- An item:\n\n  ```js\n  const a = 1\n```')).toStrictEqual(
+      []
+    )
     expect(
       problemsOf('### Bug Fixes\n\n- An item:\n\n  ```js\n  parse(`\nkey = value\n`)\n  ```')
     ).toStrictEqual([`7: ${CODE_ESCAPED}`, `8: ${CODE_ESCAPED}`])
@@ -3447,11 +2736,6 @@ describe('release notes rules of a repository', () => {
         { notes: { ...VALID_CONFIG_NOTES, sectionAliases: { Fixed: 'C' } } },
         '🚨 release.config.json: "notes.sectionAliases" gives "Fixed" the section "C", which is not one of the titles of "notes.sections" ("A", "B")',
       ],
-      // An example that the release would refuse whatever the rules.
-      [
-        { notes: { ...VALID_CONFIG_NOTES, example: '### A\n\n- Returns Promise<string>.' } },
-        '🚨 release.config.json: "notes.example" could not be used as release notes: it would have HTML (line 3: - Returns Promise<string>., at "<string>")',
-      ],
       ...['x', null].map((forbidden): [unknown, string] => [
         { notes: { ...VALID_CONFIG_NOTES, forbidden } },
         '🚨 release.config.json: "notes.forbidden" must be a list of { "pattern", "reason", "flags"?, "inCode"? }',
@@ -3586,7 +2870,6 @@ describe('release notes rules of a repository', () => {
     const link = 'This links to a pull request, an issue, a commit or a comparison on GitHub.'
     const changelog = 'Leave out any pointer to the full changelog'
     const mention = 'This reads as a mention of a GitHub user'
-    const bold = 'Markdown reads this as bold text, and its underscores do not show.'
     const refused: [text: string, reason: string][] = [
       ['Fixed in 1025b79.', hash],
       ['Fixed in `1025b79`.', hash],
@@ -3602,8 +2885,6 @@ describe('release notes rules of a repository', () => {
       ['See https://github.com/properties-file/properties-file/issues/9.', link],
       ['See the Full Changelog.', changelog],
       ['Thanks to @someone for the report.', mention],
-      ['A key named __proto__ is kept.', bold],
-      ['So is (__defineGetter__).', bold],
     ]
 
     for (const [text, reason] of refused) {
@@ -3616,6 +2897,8 @@ describe('release notes rules of a repository', () => {
     }
 
     const accepted = [
+      // Underscores are text: nothing of the notes is bold but what is between asterisks.
+      'A key named __proto__ is kept, and so is (__defineGetter__).',
       'Now rank #1 in speed, and step #2 of 3 is gone.',
       'The parser no longer issues 2 warnings for one line.',
       'Line 42 of long files is read in C#12 projects.',
@@ -3685,7 +2968,7 @@ describe('release notes rules of a repository', () => {
         expect(() =>
           releaseIn(repository, 'patch', { isDryRun, notes: '### Features\n\n- One.' })
         ).toThrow('1.2.4 is a patch version')
-        // What the notes would do to the changelog is said with what the rules refuse.
+        // A heading like the one of an entry is refused as a heading, with everything else.
         expect(() =>
           releaseIn(repository, 'patch', {
             isDryRun,
@@ -3693,45 +2976,35 @@ describe('release notes rules of a repository', () => {
           })
         ).toThrow(
           [
-            '🚨 the release notes have a line in the form of a changelog entry heading (line 1: ## [1.2.4](https://example.com) (2026-03-04)): remove it, the release writes the heading of the entry itself',
+            '🚨 the release notes do not follow the rules of release.config.json (2 places to correct):',
             '',
-            '🚨 the release notes do not follow the rules of release.config.json (1 place to correct):',
-            '',
-            '   1. line 3: * One.',
+            '   1. line 1: ## [1.2.4](https://example.com) (2026-03-04)',
+            `      ${WRONG_HEADING_START} Remove it: the release writes the heading of the entry, with its version, itself.`,
+            '   2. line 3: * One.',
             `      ${OTHER_MARKER}`,
           ].join('\n')
         )
-        // What the repository forbids on a line is said with what the line would do to the
-        // changelog.
-        expect(() =>
-          releaseIn(repository, 'patch', {
-            isDryRun,
-            notes: '### Bug Fixes\n\n- Returns a Promise<string> now, fix #12.',
-          })
-        ).toThrow(
-          /have HTML \(line 3: [^\n]+\n\n🚨 the release notes do not follow the rules of release\.config\.json \(1 place to correct\):\n\n {3}1\. line 3: [^\n]+\n {6}No issue number\. Here: "#12"\./
-        )
-        // A code block that is not right is said with everything else, and with a word on
-        // what may be missing.
+        // A code block that is not right is said with everything else.
         expect(() =>
           releaseIn(repository, 'patch', {
             isDryRun,
             notes: '### Fixes\n\n* Fix #42.\n- Shown:\n\n    ```js\n  x()\n    ```',
           })
         ).toThrow(
-          /with a line that is indented less than it \(line 7: [^\n]+\n {3}What comes after a code block that is not right may have been read as code: more can show once it is corrected\.\n\n🚨 the release notes do not follow the rules of release\.config\.json \(2 places to correct\):\n\n {3}1\. line 1: ### Fixes\n[^\n]+\n {3}2\. line 3: \* Fix #42\.\n {6}No issue number\. Here: "#42"\.\n {6}An item starts with "- "/
+          /^🚨 the release notes do not follow the rules of release\.config\.json \(3 places to correct\):\n\n {3}1\. line 1: ### Fixes\n[^\n]+\n {3}2\. line 3: \* Fix #42\.\n {6}No issue number\. Here: "#42"\.\n[^\n]+\n {3}3\. line 7: {3}x\(\)\n {6}This line is in a code block, but indented less than the line that opens the block\./
         )
-        // Whatever the rules, notes cannot have HTML, or leave a code block open.
-        expect(() =>
-          releaseIn(repository, 'patch', {
-            isDryRun,
-            notes: '### Bug Fixes\n\n- A line<br>and one.',
-          })
-        ).toThrow('🚨 the release notes have HTML (line 3: - A line<br>and one., at "<br>")')
         expect(() =>
           releaseIn(repository, 'patch', { isDryRun, notes: '### Bug Fixes\n\n- One:\n\n  ```' })
-        ).toThrow('a code block that is never closed (line 5:   ```)')
+        ).toThrow(`   1. line 5:   \`\`\`\n      ${CODE_NEVER_CLOSED}`)
       }
+
+      // What is not code, bold text or a link is text, and is written as text.
+      expect(
+        releaseIn(repository, 'patch', {
+          isDryRun: true,
+          notes: '### Bug Fixes\n\n- A line<br>and one, with Promise<string> and __proto__.',
+        })
+      ).toBe('1.2.4')
 
       expect(getState(repository)).toStrictEqual(stateBefore)
       // Notes that follow the rules are released.

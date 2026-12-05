@@ -1,0 +1,568 @@
+/**
+ * What release notes are, and how they are written into a changelog.
+ *
+ * Release notes are not Markdown that is copied as it is: Markdown has no text it refuses,
+ * and what reads it (GitHub, prettier, a parser) does not agree on all of it. They are a
+ * small model instead: sections, each with list items, each with text, code blocks and
+ * items of its own. The text of an item has inline code, bold text and links, and nothing
+ * else: every other character is text, and is written so that Markdown shows it as it is.
+ *
+ * The notes a release is given are read into that model (see ./notes-rules.ts), and the
+ * Markdown of the changelog is written from it here. What is written has only the few
+ * things the model has, in one form, with every character that could mean something else
+ * escaped: there is nothing left in it for a reader of Markdown to read in its own way.
+ */
+
+/** A part of the text of an item. */
+type Inline =
+  | {
+      /** Text, shown as it is. */
+      kind: 'text'
+      /** What it says. */
+      value: string
+    }
+  | {
+      /** Inline code. */
+      kind: 'code'
+      /** The code, on one line. */
+      value: string
+    }
+  | {
+      /** Bold text. */
+      kind: 'bold'
+      /** What is bold. */
+      content: Inline[]
+    }
+  | {
+      /** An address written as it is, which is a link to itself. */
+      kind: 'url'
+      /** The address. */
+      value: string
+    }
+  | {
+      /** A link. */
+      kind: 'link'
+      /** The text of the link. */
+      content: Inline[]
+      /** Where it leads. */
+      url: string
+    }
+
+/** A part of a list item. */
+type Part =
+  | {
+      /** A paragraph of text. */
+      kind: 'text'
+      /** Its lines, without the spaces around them. */
+      lines: string[]
+    }
+  | {
+      /** A code block. */
+      kind: 'code'
+      /** The name of its language, or an empty string. */
+      language: string
+      /** Its lines, without the indentation of the block. */
+      lines: string[]
+    }
+  | {
+      /** The items under the item. */
+      kind: 'list'
+      /** Those items. */
+      items: Item[]
+    }
+
+/** A list item. */
+export type Item = {
+  /** What it has: text first, then text, code blocks and items in any order. */
+  parts: Part[]
+}
+
+/** A section of release notes. */
+export type Section = {
+  /** Its title, or an empty string for items that are under no heading. */
+  title: string
+  /** Its items. */
+  items: Item[]
+}
+
+/** Release notes. */
+export type Notes = {
+  /** Their sections, in order. */
+  sections: Section[]
+}
+
+/** Matches a character Markdown lets a backslash escape: ASCII punctuation. */
+const REGEX_ASCII_PUNCTUATION = /[!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~]/
+
+/** Matches a character that is punctuation for Markdown, in any script. */
+const REGEX_PUNCTUATION = /[\p{P}\p{S}]/u
+
+/** Matches a character of a word, in any script. */
+const REGEX_WORD_CHARACTER = /[\p{L}\p{N}]/u
+
+/** Matches a space of any kind. */
+const REGEX_SPACE = /\s/u
+
+/**
+ * Matches where a link leads, at a given place: an address without what would end it or
+ * need escaping (spaces, brackets of any kind, backslashes), then the bracket that closes it.
+ */
+const REGEX_LINK_ADDRESS = /\((?<url>[^\s<>()[\]\\]+)\)/y
+
+/**
+ * Matches an address written as it is, at a given place. GitHub makes a link of one, and
+ * takes it from the text before anything is escaped in it: it is written as a link.
+ */
+const REGEX_ADDRESS = /(?:https?|ftp):\/\/[^\s<>[\]`]+/y
+
+/** Matches an address between angle brackets, at a given place: how one is written. */
+const REGEX_BRACKETED_ADDRESS = /<(?<url>(?:https?|ftp):\/\/[^\s<>]+)>/y
+
+/** Matches what ends a sentence or a clause after an address, and is not part of it. */
+const REGEX_ADDRESS_ENDING = /[!"'*,.:;?_~]+$/
+
+/** Matches the characters that are always escaped in text: what Markdown, or GitHub, reads. */
+const REGEX_ESCAPED_CHARACTER = /[\\`*[\]<&|~$]/
+
+/** Matches the characters that are escaped where they start a line. */
+const REGEX_ESCAPED_LINE_START = /[#>+=:-]/
+
+/** Matches the number of an ordered list item at the start of a line, before its mark. */
+const REGEX_ORDERED_MARKER = /^\d+(?=[.)])/
+
+/** What reading text up to a closing mark gives. */
+type InlineReading = {
+  /** What was read. */
+  inlines: Inline[]
+  /** Where reading stopped: at the closing mark, or at the end of the text. */
+  end: number
+  /** The mark reading stopped at, or `undefined` at the end of the text. */
+  closedBy: 'bold' | 'link' | undefined
+}
+
+/**
+ * Check whether a character is one of a kind, when there is one.
+ *
+ * @param character - The character, or `undefined` before the start or after the end.
+ * @param kind - The expression that matches the kind.
+ *
+ * @returns `true` if there is a character and it is of that kind.
+ */
+const isOfKind = (character: string | undefined, kind: RegExp): boolean =>
+  character !== undefined && kind.test(character)
+
+/**
+ * Check whether the two asterisks at a place can open bold text, as Markdown has it.
+ *
+ * @param text - The text the asterisks are in.
+ * @param index - Where the asterisks are.
+ *
+ * @returns `true` if they are followed by something that is not a space, and by
+ *   punctuation only when what comes before them is a space or punctuation.
+ */
+const canOpenBold = (text: string, index: number): boolean => {
+  const before = text.at(index - 1)
+  const after = text.at(index + 2)
+  const isAfterStart = index === 0 || isOfKind(before, REGEX_SPACE)
+  return (
+    after !== undefined &&
+    // Asterisks next to others are read in more than one way: they are text.
+    (index === 0 || before !== '*') &&
+    !REGEX_SPACE.test(after) &&
+    (!REGEX_PUNCTUATION.test(after) || isAfterStart || isOfKind(before, REGEX_PUNCTUATION))
+  )
+}
+
+/**
+ * Check whether the two asterisks at a place can close bold text, as Markdown has it.
+ *
+ * @param text - The text the asterisks are in.
+ * @param index - Where the asterisks are.
+ *
+ * @returns `true` if they follow something that is not a space, and punctuation only when
+ *   what comes after them is a space, punctuation or the end.
+ */
+const canCloseBold = (text: string, index: number): boolean => {
+  const before = index === 0 ? undefined : text.at(index - 1)
+  const after = text.at(index + 2)
+  return (
+    before !== undefined &&
+    after !== '*' &&
+    !REGEX_SPACE.test(before) &&
+    (!REGEX_PUNCTUATION.test(before) ||
+      after === undefined ||
+      REGEX_SPACE.test(after) ||
+      REGEX_PUNCTUATION.test(after))
+  )
+}
+
+/**
+ * Find the backticks that close inline code: as many as open it, no more and no fewer.
+ *
+ * @param text - The text the code is in.
+ * @param start - Where to look from: after the backticks that open the code.
+ * @param length - How many backticks open it.
+ *
+ * @returns Where the closing backticks start, or `-1`.
+ */
+const findClosingBackticks = (text: string, start: number, length: number): number => {
+  let index = text.indexOf('`', start)
+  while (index !== -1) {
+    let end = index
+    while (text.charAt(end) === '`') {
+      end++
+    }
+    if (end - index === length) {
+      return index
+    }
+    index = text.indexOf('`', end)
+  }
+  return -1
+}
+
+/**
+ * Put what inline code holds in the form Markdown shows it in: on one line, without the one
+ * space that can separate it from its backticks.
+ *
+ * @param code - What is between the backticks.
+ *
+ * @returns What Markdown shows of it.
+ */
+const cleanInlineCode = (code: string): string => {
+  const line = code.replaceAll(/[\t ]*\n[\t ]*/g, ' ')
+  return line.startsWith(' ') && line.endsWith(' ') && line.trim() !== '' ? line.slice(1, -1) : line
+}
+
+/**
+ * Read an address written as it is, when there is one at a place.
+ *
+ * @param text - The text of an item, or of a part of one.
+ * @param index - Where to look.
+ *
+ * @returns The address and how many characters of the text it is written with, or
+ *   `undefined`. An address written without brackets ends before the punctuation that
+ *   follows it, and before a bracket that closes none of its own.
+ */
+const readAddress = (text: string, index: number): { url: string; length: number } | undefined => {
+  REGEX_BRACKETED_ADDRESS.lastIndex = index
+  const bracketed = REGEX_BRACKETED_ADDRESS.exec(text)
+  if (bracketed?.groups !== undefined) {
+    return { url: bracketed.groups.url, length: bracketed[0].length }
+  }
+  REGEX_ADDRESS.lastIndex = index
+  let url = REGEX_ADDRESS.exec(text)?.[0].replace(REGEX_ADDRESS_ENDING, '')
+  while (url?.endsWith(')') === true && url.split('(').length < url.split(')').length) {
+    url = url.slice(0, -1).replace(REGEX_ADDRESS_ENDING, '')
+  }
+  return url === undefined || /^[a-z]+:\/\/$/.test(url) ? undefined : { url, length: url.length }
+}
+
+/**
+ * Read text from a place up to the mark that closes what it is in, or to its end.
+ *
+ * @param text - The text of an item, or of a part of one.
+ * @param start - Where to read from.
+ * @param isInBold - Whether what is read is bold text, which two asterisks close.
+ * @param isInLink - Whether what is read is the text of a link, which a bracket closes.
+ *
+ * @returns What was read, where reading stopped, and at which mark.
+ */
+const readInlineFrom = (
+  text: string,
+  start: number,
+  isInBold: boolean,
+  isInLink: boolean
+): InlineReading => {
+  const inlines: Inline[] = []
+  let literal = ''
+  /** Put the text read so far, if any, with what was read. */
+  const flushLiteral = (): void => {
+    if (literal === '') {
+      return
+    }
+
+    inlines.push({ kind: 'text', value: literal })
+    literal = ''
+  }
+  let index = start
+  while (index < text.length) {
+    const character = text.charAt(index)
+    if (isInBold && text.startsWith('**', index) && canCloseBold(text, index)) {
+      flushLiteral()
+      return { inlines, end: index, closedBy: 'bold' }
+    }
+    if (isInLink && character === ']') {
+      flushLiteral()
+      return { inlines, end: index, closedBy: 'link' }
+    }
+    const address = /[<fh]/.test(character) ? readAddress(text, index) : undefined
+    if (address !== undefined) {
+      flushLiteral()
+      inlines.push({ kind: 'url', value: address.url })
+      index += address.length
+    } else if (character === '\\' && REGEX_ASCII_PUNCTUATION.test(text.charAt(index + 1))) {
+      // A character that is escaped is that character, as text.
+      literal += text.charAt(index + 1)
+      index += 2
+    } else if (character === '`') {
+      let end = index
+      while (text.charAt(end) === '`') {
+        end++
+      }
+      const closingIndex = findClosingBackticks(text, end, end - index)
+      if (closingIndex === -1) {
+        // Backticks that open nothing are text.
+        literal += text.slice(index, end)
+        index = end
+      } else {
+        flushLiteral()
+        inlines.push({ kind: 'code', value: cleanInlineCode(text.slice(end, closingIndex)) })
+        index = closingIndex + (end - index)
+      }
+    } else if (!isInBold && text.startsWith('**', index) && canOpenBold(text, index)) {
+      const bold = readInlineFrom(text, index + 2, true, isInLink)
+      if (bold.closedBy === 'bold' && bold.inlines.length > 0) {
+        flushLiteral()
+        inlines.push({ kind: 'bold', content: bold.inlines })
+        index = bold.end + 2
+      } else {
+        literal += '**'
+        index += 2
+      }
+    } else if (!isInLink && character === '[') {
+      const link = readInlineFrom(text, index + 1, isInBold, true)
+      REGEX_LINK_ADDRESS.lastIndex = link.end + 1
+      const url =
+        link.closedBy === 'link' && link.inlines.length > 0
+          ? REGEX_LINK_ADDRESS.exec(text)?.groups?.url
+          : undefined
+      if (url === undefined) {
+        // A bracket that opens no link is text.
+        literal += '['
+        index++
+      } else {
+        flushLiteral()
+        inlines.push({ kind: 'link', content: link.inlines, url })
+        index = REGEX_LINK_ADDRESS.lastIndex
+      }
+    } else {
+      literal += character
+      index++
+    }
+  }
+  flushLiteral()
+  return { inlines, end: index, closedBy: undefined }
+}
+
+/**
+ * Read the text of an item: its inline code, its bold text and its links. Everything else is
+ * text, whatever Markdown would make of it.
+ *
+ * @param text - The text, whose lines can be several.
+ *
+ * @returns What it is made of, in order.
+ */
+const readInline = (text: string): Inline[] => readInlineFrom(text, 0, false, false).inlines
+
+/**
+ * Write a line of text so that Markdown shows it as it is.
+ *
+ * @param line - A line of text, without what it has of code, bold text and links.
+ * @param isAtLineStart - Whether the text starts a line of the item.
+ *
+ * @returns The line, with a backslash before every character Markdown or GitHub would read
+ *   as something else there.
+ */
+const renderTextLine = (line: string, isAtLineStart: boolean): string => {
+  // One space for each run of them, as prettier writes text.
+  const characters: string[] = line.replaceAll(/[\t ]+/g, ' ').match(/./gsu) ?? []
+  // The number that would start an ordered list item: the mark after it is what is escaped.
+  const markIndex = isAtLineStart ? (REGEX_ORDERED_MARKER.exec(line)?.[0].length ?? -1) : -1
+  return characters
+    .map((character, index) => {
+      // An underscore inside a word is one for Markdown too.
+      const isInWord =
+        index > 0 &&
+        isOfKind(characters.at(index - 1), REGEX_WORD_CHARACTER) &&
+        isOfKind(characters.at(index + 1), REGEX_WORD_CHARACTER)
+      // GitHub makes a link of what starts with "www.", taken from the text as it is written.
+      const isAfterWww =
+        character === '.' &&
+        index >= 3 &&
+        characters
+          .slice(index - 3, index)
+          .join('')
+          .toLowerCase() === 'www' &&
+        (index === 3 || !isOfKind(characters.at(index - 4), REGEX_WORD_CHARACTER))
+      const isEscaped =
+        isAfterWww ||
+        REGEX_ESCAPED_CHARACTER.test(character) ||
+        (character === '_' && !isInWord) ||
+        (isAtLineStart && index === 0 && REGEX_ESCAPED_LINE_START.test(character)) ||
+        index === markIndex
+      return isEscaped ? `\\${character}` : character
+    })
+    .join('')
+}
+
+/**
+ * Write text so that Markdown shows it as it is.
+ *
+ * @param text - The text, whose lines can be several.
+ * @param isAtLineStart - Whether the text starts a line of the item.
+ *
+ * @returns The text, each line written by {@link renderTextLine}.
+ */
+const renderText = (text: string, isAtLineStart: boolean): string =>
+  text
+    .split('\n')
+    .map((line, index) => renderTextLine(line, index > 0 || isAtLineStart))
+    .join('\n')
+
+/**
+ * Write inline code.
+ *
+ * @param code - What the code is, as Markdown shows it.
+ *
+ * @returns The code between backticks: as many as it takes for none of its own to close it,
+ *   and a space on each side when it starts or ends with one.
+ */
+const renderInlineCode = (code: string): string => {
+  const runLengths = new Set((code.match(/`+/g) ?? []).map((run) => run.length))
+  let length = 1
+  while (runLengths.has(length)) {
+    length++
+  }
+  const marks = '`'.repeat(length)
+  const padding = code.startsWith('`') || code.endsWith('`') ? ' ' : ''
+  return `${marks}${padding}${code}${padding}${marks}`
+}
+
+/**
+ * Write the text of an item.
+ *
+ * @param inlines - What the text is made of.
+ * @param isAtLineStart - Whether it starts a line of the item.
+ *
+ * @returns Its Markdown.
+ */
+const renderInlines = (inlines: Inline[], isAtLineStart: boolean): string => {
+  let rendered = ''
+  for (const [index, inline] of inlines.entries()) {
+    const isLineStart = rendered === '' ? isAtLineStart : rendered.endsWith('\n')
+    switch (inline.kind) {
+      case 'text': {
+        const text = renderText(inline.value, isLineStart)
+        // An exclamation mark before a link would make an image of it.
+        rendered +=
+          text.endsWith('!') && inlines.at(index + 1)?.kind === 'link'
+            ? String.raw`${text.slice(0, -1)}\!`
+            : text
+        break
+      }
+      case 'code': {
+        rendered += renderInlineCode(inline.value)
+        break
+      }
+      case 'url': {
+        rendered += `<${inline.value}>`
+        break
+      }
+      case 'bold': {
+        rendered += `**${renderInlines(inline.content, false)}**`
+        break
+      }
+      case 'link': {
+        rendered += `[${renderInlines(inline.content, false)}](${inline.url})`
+        break
+      }
+    }
+  }
+  return rendered
+}
+
+/**
+ * Write a code block.
+ *
+ * @param language - The name of its language, or an empty string.
+ * @param lines - Its lines.
+ *
+ * @returns Its lines between two lines of backticks: more of them than any line of the code
+ *   has in a row, so that none can close the block.
+ */
+const renderCodeBlock = (language: string, lines: string[]): string[] => {
+  const longestRun = Math.max(
+    0,
+    ...lines.flatMap((line) => (line.match(/`+/g) ?? []).map((run) => run.length))
+  )
+  const marks = '`'.repeat(Math.max(3, longestRun + 1))
+  return [`${marks}${language}`, ...lines, marks]
+}
+
+/**
+ * Check whether an item has blank lines between its parts: one that has more than its text
+ * and the items under it.
+ *
+ * @param item - An item of a list.
+ *
+ * @returns `true` if its parts are written with a blank line between them.
+ */
+const isLooseItem = (item: Item): boolean =>
+  item.parts.slice(1).some((part, index) => index > 0 || part.kind !== 'list')
+
+/**
+ * Write the items of a list.
+ *
+ * @param items - What the list has, in order.
+ *
+ * @returns The lines of the list, without indentation.
+ */
+const renderItems = (items: Item[]): string[] => {
+  const lines: string[] = []
+  for (const [index, item] of items.entries()) {
+    const isLoose = isLooseItem(item)
+    const itemLines: string[] = []
+    for (const [partIndex, part] of item.parts.entries()) {
+      if (isLoose && partIndex > 0) {
+        itemLines.push('')
+      }
+      if (part.kind === 'text') {
+        const inlines = readInline(part.lines.join('\n'))
+        itemLines.push(...renderInlines(inlines, true).split('\n'))
+      } else if (part.kind === 'code') {
+        itemLines.push(...renderCodeBlock(part.language, part.lines))
+      } else {
+        itemLines.push(...renderItems(part.items))
+      }
+    }
+    lines.push(
+      ...itemLines.map((line, lineIndex) => {
+        if (lineIndex === 0) {
+          return `- ${line}`
+        }
+        return line === '' ? '' : `  ${line}`
+      })
+    )
+    if (isLoose && index < items.length - 1) {
+      lines.push('')
+    }
+  }
+  return lines
+}
+
+/**
+ * Write release notes as the Markdown of a changelog entry.
+ *
+ * @param notes - What was read from the notes a release was given.
+ *
+ * @returns Their Markdown, without a line break at the end.
+ */
+export const renderNotes = (notes: Notes): string =>
+  notes.sections
+    .map((section) =>
+      [
+        ...(section.title === '' ? [] : [`### ${renderText(section.title, false)}`, '']),
+        ...renderItems(section.items),
+      ].join('\n')
+    )
+    .join('\n\n')

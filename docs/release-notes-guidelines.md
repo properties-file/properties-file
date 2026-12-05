@@ -67,39 +67,36 @@ description of its GitHub release.
 
 Format:
 
-- Markdown, as a list under one or more of these headings, in this order, each at most once
-  and only if it has items: `### BREAKING CHANGES`, `### Features`, `### Bug Fixes`,
-  `### Performance`.
-- No other heading, at any level, and nothing outside these sections. Every line is a list
-  item that starts with `- `, or the indented rest of one. A code block goes under its item,
-  between two lines of marks (` ``` `): code that is only indented is read as text. Every
-  one of its lines is indented at least as much as the line that opens it; the lines that
-  open and close it have nothing else on them, and it is not in a quote. No rule (`---`).
-- No table: write each row as a list item. GitHub does not read what follows a table as
-  Markdown alone does, so the release cannot check it, and a line that has only hyphens with
-  bars or colons (`| --- |`, `--- | ---`, `:-:`) is refused wherever it is, in a code block too: an
-  example made of such a line goes in backticks in the text of its item.
-- No item left empty, as a placeholder (such as `- …`, `- TODO`, `- TBD`, `- None`, `- N/A`) or copied from
-  the example the command shows: a section with nothing to say is left out.
-- No HTML: write Markdown, and put code in backticks, a type such as `Promise<string>`
-  included (outside backticks, Markdown reads it as a tag and it disappears). A name such
-  as `__proto__` too: outside backticks it is bold text, without its underscores.
-- Links are written whole where they are used, `[text](url)`, not by reference (`[text][label]`)
-  or defined on a line of their own: no line starts with words in brackets followed by a colon
-  (`[label]: url`), and there are no footnotes (`[^1]`): GitHub numbers those of the whole
-  changelog together.
-- Code in a block is formatted by prettier with the rest of the changelog when the block names
-  a language it knows (`js`, `ts`, `json`…): the preview shows the notes as given, and the
-  changelog can lay the code out differently.
+- The notes are sections, each a list. A section starts with one of these headings, in this
+  order, each at most once and only if it has items: `### BREAKING CHANGES`, `### Features`,
+  `### Bug Fixes`, `### Performance`.
+- Under a heading, every line is a list item that starts with `- `, or the indented rest of
+  one: more text, a code block, or items of its own (indented by two spaces, with `- ` too).
+  Nothing else: no other heading, no text outside an item, no table, no rule (`---`).
+- The text of an item has inline code (`` `code` ``), bold text (`**bold**`), links
+  (`[text](https://example.com)`) and addresses (`https://example.com`). **Everything else
+  is shown as it is typed**: the release writes the notes into the changelog itself, and
+  escapes what Markdown would read as something else. `Promise<string>` or `__proto__`
+  outside backticks show as they are, not as a tag or as bold text; italics, quotes, images
+  and HTML are not available. Names of functions, options, types and files still go in
+  backticks: that is how code reads best.
+- A code block goes under its item, between two lines of marks (` ``` `), the first one
+  with the name of the language or nothing. Each line of the code is indented at least as
+  much as the line that opens the block. The code is written as it is.
+- No item left empty, as a placeholder (such as `- …`, `- TODO`, `- TBD`, `- None`,
+  `- N/A`) or copied from the example the command shows: a section with nothing to say is
+  left out.
 - `### BREAKING CHANGES` goes with a major version, and only with one. `### Features` needs
   at least a minor version.
 - No commit hash, no pull request or issue number, no link to one, and no pointer to the full
   changelog: the GitHub release links to it by itself. No `@name` either: GitHub would notify
-  that user.
+  that user. GitHub also shows `:name:` as an emoji when it knows the name: put such text in
+  backticks.
 - A sentence or two per item. Bold the few words that name the change when an item is long.
-- The release command checks this form, in a preview too, with the rules in
-  `release.config.json`. When the notes do not follow them, it names each line at fault, says
-  why, and shows notes in the expected form: correct the notes and run it again. It cannot
+- The release command reads the notes, in a preview too, and checks them against the rules in
+  `release.config.json`. When a line is not one the notes can have, or does not follow the
+  rules, it names the line, says why, and shows notes in the expected form: correct the notes
+  and run it again. The preview shows the entry as it will be written. The command cannot
   check what the notes say, which is up to you.
 
 The older entries of `CHANGELOG.md` were written before these guidelines, and some are empty:

@@ -179,21 +179,46 @@ Three things about the command are there to prevent mistakes:
   (`<<'NOTES'`). The shell then leaves the text alone, where backticks or a `$` inside a quoted
   argument would be run as commands, and no file is left behind to be committed by mistake.
   A line of the notes that is exactly `NOTES` would end them early: use another word then.
-- **The form of the notes is checked**, in a dry run too, against the rules in
-  [`release.config.json`](../release.config.json):
+- **The notes are read, not copied.** Markdown has no text it refuses, and what reads it
+  (GitHub, prettier, a parser) does not agree on all of it: notes copied as they are could
+  change the rest of the changelog. The release reads them into a small model instead
+  (`release/notes-model.ts`), and writes the entry from that model:
+  - the notes are sections (`### Title`), each a list of items (`- `). An item has text, code
+    blocks between two lines of marks, and items of its own, indented under it;
+  - the text of an item has inline code, `**bold**` text, `[links](https://example.com)` and
+    addresses (`https://…`), and nothing else. Every other character is text, and is shown
+    as it is typed: `Promise<string>`, `__proto__`, `a | b` or `[1]` outside backticks are
+    written with the backslashes that make Markdown show them (`Promise\<string>`). A
+    backslash before a punctuation character is that character, as in Markdown;
+  - code is written as it is, between marks that nothing in it can close;
+  - a line that is none of these (text outside an item, another list marker, a table, a rule,
+    a code block under no item) stops the command, in a dry run too, with the line and what
+    to write instead.
+
+  The dry run shows the entry as it will be written. What the model cannot decide is what
+  GitHub does after it has rendered the page: it shows `:name:` as an emoji when it knows the
+  name, and makes links of `@names` and of numbers such as `#12` (which the rules below
+  refuse). Text of that kind goes in backticks.
+
+  prettier formats `CHANGELOG.md` before it is committed, and has to leave it as the release
+  writes it: the command checks that, in a dry run too, and stops with the first line that
+  differs. This needs a `CHANGELOG.md` that prettier leaves as it is (the command says what
+  to run when it is not), and a prettier that does not format the code the changelog shows:
+  `.prettierrc.yaml` turns that off for this file (`embeddedLanguageFormatting`).
+
+- **The rules of the repository are checked**, in a dry run too: those of
+  [`release.config.json`](../release.config.json).
   - the only headings are those of its `sections`, at level 3, in that order, each at most
     once and with at least one item. A heading that is close to one of them, or has one of
     the names in `sectionAliases` (`Fixed`, `Added`…), is told which one to write;
-  - everything else is a list item that starts with `- `, or the indented rest of one, a code
-    block included; an item is not empty, a placeholder (such as `…`, `TODO`, `TBD`, `None`, `N/A`) or an item of the
-    examples of the file;
+  - an item is not empty, a placeholder (such as `…`, `TODO`, `TBD`, `None`, `N/A`) or an
+    item of the examples of the file;
   - the `breakingSection` goes with a major version, and only with one, and the
     `featureSection` does not go with a patch version. What a version is comes from the
     number it changes, before `1.0.0` too (`0.5.0` to `0.6.0` is a minor version);
   - nothing matches a `forbidden` pattern. The file is the reference for what they are; at
     the time of writing: a commit hash, a pull request or issue number, a link to one, a
-    pointer to the full changelog, a mention of a GitHub user, a name between double
-    underscores (`__proto__` outside backticks is bold text). Code blocks are never checked
+    pointer to the full changelog, a mention of a GitHub user. Code blocks are never checked
     for these patterns, and inline code only for those that say `"inCode": true` (the commit
     hash). The patterns are guesses, made to catch the common slips and not every one: when
     one refuses ordinary text, reword the item, or put what it refused in backticks if it is
@@ -207,38 +232,8 @@ Three things about the command are there to prevent mistakes:
   known, a pattern that is not a regular expression or an example that does not follow the
   rules stops the command, and a test checks that the guidelines name the same headings in
   the same order. Only the form can be checked; what the notes say is for whoever writes
-  them.
-
-  Whatever the rules, and in a repository without that file, notes that would damage the
-  rest of the changelog are refused, in a dry run too. The notes are read with a Markdown
-  parser ([`marked`](https://github.com/markedjs/marked), a development dependency) for
-  what a look at the lines cannot tell:
-  - HTML is refused, in a block or in a line: Markdown copies it as it is, and a tag or a
-    comment left open takes in or hides everything after it. Code goes in backticks,
-    including a type such as `Promise<string>`, which is read as a tag;
-  - so is a heading in the form of an entry heading (`## [1.2.3](…)`), however it is written;
-  - a code block has to be closed, cannot have a line indented less than the line that opens
-    it (Markdown ends the block there), cannot open on the line of its item, and cannot be
-    in a quote. A line that closes a block for Markdown closes it for the checks, wherever
-    it is indented: what follows is read as text. Code that is only indented, without the
-    lines of marks, is read as text too;
-  - a control character (one that does not show, such as a NUL from a copy and paste) is
-    refused: with some of them GitHub and git stop reading the file as text;
-  - a line that defines a link for the whole file (`[label]: url`) is refused: it would change
-    every `[label]` of the older entries. Links are written where they are used. A footnote (`[^1]`) is refused too: GitHub numbers those of the whole changelog together. The text of a footnote is refused in code too, since GitHub decides what is code there: any line that has `[^` and, further on, `]:`, whatever is between them. (In a changelog that already had footnotes, GitHub would read a reference to them in more spellings than a check can list: there, notes with a `^` at all are refused.)
-    Links by reference (`[text][label]`) are refused with the definitions they would need;
-  - and with the entry added, the older entries of `CHANGELOG.md` have to be read by the
-    parser exactly as they were, in the file as it is and as prettier formats it. A dry run
-    formats it in memory to check this; a release checks it before its build, and again on
-    the file it commits. This needs a `CHANGELOG.md` that prettier leaves as it is: the
-    command says so when it is not, and what to run.
-
-  The last word is how Markdown renders the changelog, by the rules GitHub follows: it is
-  rendered with [`micromark`](https://github.com/micromark/micromark), another development
-  dependency, before and after the entry is added, as the entry is written and as prettier
-  formats it. What comes before the entries and the older entries have to render exactly as they did, the notes must not render differently when the HTML they hold is copied as it is, and the notes must not hold a link definition as that parser finds them, in the notes as they are written or as prettier formats them (one can be written over several lines, or only be one for GitHub until prettier puts it on a line). Nor can they have a heading of the first or second level that renders with a version first, like the heading of an entry. The notes cannot have a table: `micromark` follows CommonMark, and of what GitHub adds to it, tables alone change where a block ends (after a table, GitHub reads a new block, a link definition for instance, where CommonMark reads the same paragraph). Without tables, both read the notes as the same blocks, so the line that makes one (`| --- |`) is refused wherever it is. The checks above say what is
-  wrong and where; this one is there for what they would miss. (`micromark` is run by
-  `node` in a process of its own, which is why `knip.json` lists it: no file imports it.)
+  them. A repository without that file has no rules of its own: its notes only have to be in
+  the form the model has.
 
 ### The brief
 
