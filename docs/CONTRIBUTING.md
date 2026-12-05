@@ -146,7 +146,8 @@ together.
 - **What it does**: makes `eslint-plugin-tsdoc` use the `@typescript-eslint/utils` installed for
   `typescript-eslint` (`$typescript-eslint` means "the version of our `typescript-eslint`
   dependency", so the override follows that dependency's upgrades by itself). It applies to
-  every version of the plugin, so it stays in force when the plugin is upgraded.
+  every version of the plugin and overrules whatever range the plugin asks for, so run the check
+  under "When to remove it" each time the plugin is upgraded.
 - **What happens without it**: `eslint-plugin-tsdoc` 0.5.4 depends on
   `@typescript-eslint/utils` `~8.56.0`, a range the version installed here is outside of, so npm
   installs a second set of `@typescript-eslint` packages (8.56.x) under the plugin. Those require
@@ -154,20 +155,31 @@ together.
   8.58.0) and this project uses TypeScript 6, so npm also installs a second TypeScript (5.9.x)
   under the plugin, only to satisfy that range. Before the override, the lockfile was written
   with `--legacy-peer-deps`, which leaves that second TypeScript out: a plain `npm ci` then
-  failed with `Missing: typescript@5.9.3 from lock file`, and every install needed the flag.
+  failed with `Missing: typescript@5.9.3 from lock file`, and the workflows had to pass the flag.
 - **Upstream**: [microsoft/tsdoc#470](https://github.com/microsoft/tsdoc/issues/470) (the request
   for TypeScript 6 support), with two open pull requests that raise the dependency:
   [microsoft/tsdoc#472](https://github.com/microsoft/tsdoc/pull/472) (to `~8.58.0`) and
   [microsoft/tsdoc#474](https://github.com/microsoft/tsdoc/pull/474) (to `~8.61.1`).
 - **When to remove it**: once a published `eslint-plugin-tsdoc` depends on a
   `@typescript-eslint/utils` whose `typescript` peer range includes the TypeScript version used
-  here. To find out, upgrade the plugin, remove the override, run `npm install`, then run
-  `npm ls typescript`: if `eslint-plugin-tsdoc` appears there with a TypeScript version other
-  than this project's (today, `typescript@5.9.3`), the override is still needed, so put it back
-  and run `npm install` again. `npm ci` succeeding proves nothing here: it accepts any lockfile
-  that plain npm wrote, second TypeScript included. A second set of `@typescript-eslint` packages
-  under the plugin is expected for as long as the plugin pins a minor version (`~`), and is not a
-  reason to keep the override.
+  here. Two commands answer that without installing anything:
+
+  ```bash
+  npm view eslint-plugin-tsdoc dependencies.@typescript-eslint/utils  # the range, e.g. ~8.56.0
+  npm view "@typescript-eslint/utils@~8.56.0" peerDependencies.typescript  # with that range
+  ```
+
+  If the `typescript` range printed for the newest matching version includes this project's
+  TypeScript, the override can go: upgrade the plugin, remove the override and this entry, run
+  `npm install`, and check that `npm ls typescript` shows no TypeScript other than this
+  project's under `eslint-plugin-tsdoc`. A second set of `@typescript-eslint` packages under the
+  plugin is expected from then on, for as long as the plugin pins a minor version (`~`).
+
+  Do not find out by removing the override in the working copy instead. `npm ci` succeeding
+  proves nothing: it accepts any lockfile that plain npm wrote, second TypeScript included. And
+  putting the override back followed by `npm install` does not undo the removal, because npm
+  does not apply an override to packages that are already in the lockfile: restore
+  `package.json` and `package-lock.json` from git.
 
 ## Pull Request Checklist
 
