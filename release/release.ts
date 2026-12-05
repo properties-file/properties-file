@@ -102,12 +102,18 @@ const assertChangelogKept = (
   const differingIndex = lines.findIndex((line, lineIndex) => line !== formattedLines.at(lineIndex))
   // Without a line that differs, prettier writes more lines than the release does.
   const index = differingIndex === -1 ? lines.length : differingIndex
+  // The entry of the release is the first of the file. What is before its heading is not
+  // what the release wrote, and could hold marks that look like the start of a code block.
+  const entryIndex = Math.max(
+    0,
+    lines.findIndex((line) => line.startsWith('## ['))
+  )
   throw new Error(
     '🚨 prettier would not leave the entry of this release as it is written in CHANGELOG.md ' +
       `(line ${String(index + 1)} of the file).\n` +
       `   The release writes: ${lines.at(index) ?? ''}\n` +
       `   prettier writes:    ${formattedLines.at(index) ?? ''}\n` +
-      (isCodeBlockLine(lines, index)
+      (isCodeBlockLine(lines.slice(entryIndex), index - entryIndex)
         ? '   That line is in a code block. The release takes the code of a block as prettier ' +
           'formats it, and here prettier would change that code again. Leave out the name of ' +
           'the language after the marks that open the block, so that prettier leaves its code ' +

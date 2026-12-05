@@ -764,8 +764,14 @@ describe('release notes', () => {
 
       // A configuration that makes prettier write the text of the entry in another way than
       // the release does (here, lines of another length) stops the release, dry run or not:
-      // what would be committed is not what was written.
-      commitFile(repository, 'CHANGELOG.md', INITIAL_CHANGELOG)
+      // what would be committed is not what was written. The changelog starts with text of
+      // its own, which has what looks like the start of a code block and is none: the line
+      // of the entry is still said to be text.
+      commitFile(
+        repository,
+        'CHANGELOG.md',
+        INITIAL_CHANGELOG.replace('\n', '\n\nAn example:\n\n    ```sh\n')
+      )
       commitFile(repository, '.prettierrc', '{ "proseWrap": "always", "printWidth": 40 }\n')
       pushMain(repository)
       const stateBefore = getState(repository)
@@ -783,18 +789,26 @@ describe('release notes', () => {
 
       expect(getState(repository)).toStrictEqual(stateBefore)
 
-      // Code that prettier does not format the same way twice (here, in a language that a
-      // plugin gives one more mark each time) stops the release too, and is said to be code.
+      // Code that prettier does not format the same way twice (here, in two languages of a
+      // plugin: one gets one more mark each time, the other one more line) stops the release
+      // too, and is said to be code.
       commitFile(
         repository,
         'grow.cjs',
         [
+          'const parser = (addition) => ({',
+          '  parse: (text) => ({ text, addition }),',
+          "  astFormat: 'grow',",
+          '  locStart: () => 0,',
+          '  locEnd: (node) => node.text.length,',
+          '})',
           'module.exports = {',
-          "  languages: [{ name: 'grow', parsers: ['grow'] }],",
-          '  parsers: {',
-          "    grow: { parse: (text) => ({ text }), astFormat: 'grow', locStart: () => 0, locEnd: (node) => node.text.length },",
-          '  },',
-          "  printers: { grow: { print: (path) => path.node.text.trim() + '!' } },",
+          '  languages: [',
+          "    { name: 'grow', parsers: ['grow'] },",
+          "    { name: 'rise', parsers: ['rise'] },",
+          '  ],',
+          String.raw`  parsers: { grow: parser('!'), rise: parser('\nmore') },`,
+          '  printers: { grow: { print: (path) => path.node.text.trim() + path.node.addition } },',
           '}',
           '',
         ].join('\n')
@@ -813,6 +827,16 @@ describe('release notes', () => {
           /^🚨 prettier would not leave the entry of this release as it is written in CHANGELOG\.md \(line \d+ of the file\)\.\n {3}The release writes: {3}code!\n {3}prettier writes: {6}code!!\n {3}That line is in a code block\. The release takes the code of a block as prettier formats it, and here prettier would change that code again\. Leave out the name of the language after the marks that open the block, so that prettier leaves its code alone, or write that code another way, and report it with the line\.$/
         )
       }
+
+      // The first line prettier would change can be the marks that close the block.
+      expect(() =>
+        releaseIn(repository, 'patch', {
+          isDryRun: true,
+          notes: '### Bug Fixes\n\n- One:\n\n  ```rise\n  code\n  ```',
+        })
+      ).toThrow(
+        /\n {3}The release writes: {3}```\n {3}prettier writes: {6}more\n {3}That line is in a code block\. /
+      )
 
       expect(getState(repository)).toStrictEqual(stateBeforeCode)
     },
