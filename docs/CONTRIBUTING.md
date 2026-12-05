@@ -135,6 +135,34 @@ generator itself fails the build if any stub's `main`, `module` or `types` does 
 existing file, and the Node.js 0.4 check (`tests/node-compat/`) loads the non-bundler entry
 points through their stubs' `main`.
 
+## Dependency Overrides
+
+`package.json` cannot hold comments, so each entry of its `overrides` is explained here. An
+override is a workaround with an end date: when adding one, add its entry below, and remove both
+together.
+
+### `eslint-plugin-tsdoc` → `@typescript-eslint/utils`
+
+- **What it does**: makes `eslint-plugin-tsdoc` use the `@typescript-eslint/utils` installed for
+  `typescript-eslint` (`$typescript-eslint` means "the version of our `typescript-eslint`
+  dependency", so the override follows that dependency's upgrades by itself).
+- **What breaks without it**: `eslint-plugin-tsdoc` 0.5.4 depends on
+  `@typescript-eslint/utils` `~8.56.0`, whose packages require `typescript` `>=4.8.4 <6.0.0` as a
+  peer. This project uses TypeScript 6, so npm installs a second copy of those packages for the
+  plugin, then wants a second TypeScript (5.x) to satisfy them. With the lockfile written the way
+  it was before the override, a plain `npm ci` failed with
+  `Missing: typescript@5.9.3 from lock file` and every install needed `--legacy-peer-deps`.
+  `@typescript-eslint` accepts TypeScript 6 since 8.58.0.
+- **Upstream**: [microsoft/tsdoc#470](https://github.com/microsoft/tsdoc/issues/470) (the request
+  for TypeScript 6 support), with two open pull requests that raise the dependency:
+  [microsoft/tsdoc#472](https://github.com/microsoft/tsdoc/pull/472) (to `~8.58.0`) and
+  [microsoft/tsdoc#474](https://github.com/microsoft/tsdoc/pull/474) (to `~8.61.1`).
+- **When to remove it**: once a published `eslint-plugin-tsdoc` depends on a
+  `@typescript-eslint/utils` whose `typescript` peer range includes the TypeScript version used
+  here. Upgrade the plugin, remove the override, run `npm install`, and check that
+  `npm ci --dry-run` still succeeds. If it does not (the range of a tilde dependency can fall
+  behind again at the next TypeScript minor), keep the override.
+
 ## Pull Request Checklist
 
 - [ ] `npm run build` passes (includes linting, unused-code and package checks, tests, 100% coverage, and size measurement)
