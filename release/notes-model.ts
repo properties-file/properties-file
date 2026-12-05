@@ -95,10 +95,13 @@ export type Notes = {
 const REGEX_PUNCTUATION = /[\p{P}\p{S}]/u
 
 /**
- * Matches a character every reader of Markdown takes for punctuation: the ASCII ones, and
- * what Unicode calls punctuation. They do not agree on its symbols ("©", "→").
+ * Matches a character every reader of Markdown takes for punctuation: the ASCII ones, and the
+ * marks of ordinary prose (quotation marks, dashes, the ellipsis, those of CJK text). They do
+ * not agree on symbols ("©", "→"), nor on the punctuation Unicode added over the years, which
+ * the table of an older reader does not have.
  */
-const REGEX_SURE_PUNCTUATION = /[$+<=>^`|~\p{P}]/u
+const REGEX_SURE_PUNCTUATION =
+  /[!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~\u{A1}\u{A7}\u{AB}\u{B6}\u{B7}\u{BB}\u{BF}\u{2010}-\u{2027}\u{2030}-\u{2043}\u{3001}-\u{3003}\u{3008}-\u{3011}]/u
 
 /** Matches a character of a word, in any script. */
 const REGEX_WORD_CHARACTER = /[\p{L}\p{N}]/u
@@ -126,14 +129,20 @@ const REGEX_LINK_ADDRESS =
  */
 const REGEX_ADDRESS = /(?:https?|ftp):\/\/[^\s<>[\]`]*/iy
 
-/** Matches an address between angle brackets, at a given place: how one is written. */
-const REGEX_BRACKETED_ADDRESS = /<(?<url>(?:https?|ftp):\/\/[^\s<>]*)>/iy
+/**
+ * Matches an address between angle brackets, at a given place: how one is written. It has
+ * no backtick, like an address written as it is: code is the same wherever text is read.
+ */
+const REGEX_BRACKETED_ADDRESS = /<(?<url>(?:https?|ftp):\/\/[^\s<>`]*)>/iy
 
 /**
  * Matches what starts with "www.", at a given place: GitHub makes a link of it in the same
  * way as of an address (see {@link REGEX_ADDRESS}).
  */
 const REGEX_WWW_ADDRESS = /www\.[^\s<>[\]`\\]*/iy
+
+/** Matches a character written as HTML writes it, at the end of a text. */
+const REGEX_ENTITY_END = /&(?:#\d+|#x[\da-f]+|[a-z][\da-z]*);$/i
 
 /** Matches a character that ends a sentence or a clause after an address, not the address. */
 const REGEX_ADDRESS_ENDING = /^[!"'*,.:;?_~]$/
@@ -148,16 +157,18 @@ const REGEX_ESCAPED_LINE_START = /[#>+=:-]/
 const REGEX_ORDERED_MARKER = /^\d+(?=[.)])/
 
 /**
- * Where reading bold text, or the text of a link, was tried and found nothing that closes it:
- * every other try that starts before that place would read the same text and find the same.
- * Without it, text with many asterisks and brackets that open nothing would be read again
- * from each of them.
+ * The places where bold text, or the text of a link, is known not to open: those a reading
+ * that found nothing to close it went through. From such a place, reading goes on exactly as
+ * that reading did (the same text, read in the same way), and ends as it did: it is not done
+ * again. Without this, text with many asterisks and brackets that open nothing would be read
+ * again from each of them. A place that was only inside something else in that reading (an
+ * address, code, a link) is not remembered: from there, the text may be read in another way.
  */
 type InlineMemo = {
-  /** Before which place bold text cannot be opened: outside the text of a link, and in it. */
-  boldEnd: [number, number]
-  /** Before which place a link cannot be opened: outside bold text, and in it. */
-  linkEnd: [number, number]
+  /** Where bold text does not open: outside the text of a link, and in it. */
+  failedBold: [Set<number>, Set<number>]
+  /** Where a link does not open: outside bold text, and in it. */
+  failedLink: [Set<number>, Set<number>]
 }
 
 /** What reading text up to a closing mark gives. */
@@ -289,6 +300,31 @@ const findClosingBackticks = (text: string, start: number, length: number): numb
 }
 
 /**
+ * Take the inline code out of a line: what is left is its text.
+ *
+ * @param line - A line of the text of an item.
+ *
+ * @returns The line without its code, each between as many backticks as open it.
+ */
+export const removeInlineCode = (line: string): string => {
+  let text = ''
+  let index = 0
+  let start = line.indexOf('`')
+  while (start !== -1) {
+    let end = start
+    while (line.charAt(end) === '`') {
+      end++
+    }
+    const closingIndex = findClosingBackticks(line, end, end - start)
+    // Backticks that open nothing are text.
+    text += line.slice(index, closingIndex === -1 ? end : start)
+    index = closingIndex === -1 ? end : closingIndex + (end - start)
+    start = line.indexOf('`', index)
+  }
+  return text + line.slice(index)
+}
+
+/**
  * Put what inline code holds in the form Markdown shows it in: on one line, and without one
  * space on each side when it has one on both, which only separates it from its backticks.
  *
@@ -316,9 +352,13 @@ const trimAddress = (address: string): string => {
   let end = address.length
   while (end > 0) {
     const last = address.charAt(end - 1)
+    // The semicolon of a character written as HTML writes it is part of the address: it is
+    // refused there, not cut off.
+    const isEntityEnd =
+      last === ';' && REGEX_ENTITY_END.test(address.slice(Math.max(0, end - 40), end))
     if (last === ')' && closingCount > openingCount) {
       closingCount--
-    } else if (!REGEX_ADDRESS_ENDING.test(last)) {
+    } else if (isEntityEnd || !REGEX_ADDRESS_ENDING.test(last)) {
       break
     }
     end--
@@ -397,18 +437,49 @@ const readInlineFrom = (
     inlines.push({ kind: 'text', value: literal })
     literal = ''
   }
+  // The asterisks that did not close the bold text being read, and the brackets met in the
+  // text of the link being read: where reading from them would go on as this one does.
+  const passedAsterisks: number[] = []
+  const passedBrackets: number[] = []
+  /**
+   * End this reading, and remember the places it went through where nothing opens.
+   *
+   * @param end - Where reading stopped.
+   * @param closedBy - The mark it stopped at, or `undefined` at the end of the text.
+   *
+   * @returns What was read.
+   */
+  const finish = (end: number, closedBy: InlineReading['closedBy']): InlineReading => {
+    flushLiteral()
+    if (closedBy !== 'bold') {
+      // No asterisks close bold text from here on: none do from those passed either.
+      for (const passed of passedAsterisks) {
+        memo.failedBold[isInLink ? 1 : 0].add(passed)
+      }
+    }
+    REGEX_LINK_ADDRESS.lastIndex = end + 1
+    if (closedBy !== 'link' || !REGEX_LINK_ADDRESS.test(text)) {
+      // No bracket closes the text of a link here with an address after it: none does for
+      // the brackets passed either.
+      for (const passed of passedBrackets) {
+        memo.failedLink[isInBold ? 1 : 0].add(passed)
+      }
+    }
+    return { inlines, end, closedBy }
+  }
   let index = start
   while (index < text.length) {
     const character = text.charAt(index)
     // After an address or a link, the asterisks follow a bracket in what is written.
     const isAfterAddress = literal === '' && ['url', 'link'].includes(inlines.at(-1)?.kind ?? '')
-    if (isInBold && text.startsWith('**', index) && canCloseBold(text, index, isAfterAddress)) {
-      flushLiteral()
-      return { inlines, end: index, closedBy: 'bold' }
+    if (isInBold && text.startsWith('**', index)) {
+      if (canCloseBold(text, index, isAfterAddress)) {
+        return finish(index, 'bold')
+      }
+      passedAsterisks.push(index)
     }
     if (isInLink && character === ']') {
-      flushLiteral()
-      return { inlines, end: index, closedBy: 'link' }
+      return finish(index, 'link')
     }
     // The text of a link has no link of its own: an address is text there.
     const address = !isInLink && /[<fh]/i.test(character) ? readAddress(text, index) : undefined
@@ -444,7 +515,7 @@ const readInlineFrom = (
     } else if (
       !isInBold &&
       text.startsWith('**', index) &&
-      index >= memo.boldEnd[isInLink ? 1 : 0] &&
+      !memo.failedBold[isInLink ? 1 : 0].has(index) &&
       canOpenBold(
         text,
         index,
@@ -459,11 +530,6 @@ const readInlineFrom = (
         inlines.push({ kind: 'bold', content: bold.inlines })
         index = bold.end + 2
       } else {
-        if (bold.closedBy !== 'bold') {
-          // Nothing closes bold text up to where reading stopped: not from here, and not
-          // from anywhere before that place.
-          memo.boldEnd[isInLink ? 1 : 0] = bold.end
-        }
         literal += '**'
         index += 2
       }
@@ -471,7 +537,7 @@ const readInlineFrom = (
       !isInLink &&
       character === '[' &&
       !literal.endsWith('!') &&
-      index >= memo.linkEnd[isInBold ? 1 : 0]
+      !memo.failedLink[isInBold ? 1 : 0].has(index)
     ) {
       const link = readInlineFrom(text, index + 1, isInBold, true, memo)
       REGEX_LINK_ADDRESS.lastIndex = link.end + 1
@@ -482,11 +548,6 @@ const readInlineFrom = (
         (inline) => inline.kind !== 'text' || inline.value.trim() !== ''
       )
       const url = hasText ? address : undefined
-      if (address === undefined) {
-        // No bracket closes the text, or no address follows the one that does: the same
-        // holds for every bracket before that place.
-        memo.linkEnd[isInBold ? 1 : 0] = link.end
-      }
       if (url === undefined) {
         // A bracket that opens no link is text.
         literal += '['
@@ -497,12 +558,14 @@ const readInlineFrom = (
         index = REGEX_LINK_ADDRESS.lastIndex
       }
     } else {
+      if (isInLink && character === '[') {
+        passedBrackets.push(index)
+      }
       literal += character
       index++
     }
   }
-  flushLiteral()
-  return { inlines, end: index, closedBy: undefined }
+  return finish(index, undefined)
 }
 
 /**
@@ -514,7 +577,10 @@ const readInlineFrom = (
  * @returns What it is made of, in order.
  */
 const readInline = (text: string): Inline[] =>
-  readInlineFrom(text, 0, false, false, { boldEnd: [0, 0], linkEnd: [0, 0] }).inlines
+  readInlineFrom(text, 0, false, false, {
+    failedBold: [new Set(), new Set()],
+    failedLink: [new Set(), new Set()],
+  }).inlines
 
 /**
  * Find the addresses the text of an item has: those written as they are, and those links
@@ -625,6 +691,11 @@ const LOOKALIKES: { pattern: RegExp; describe: (found: string) => string }[] = [
     pattern: /(?<!!)\[[^\]]{1,300}\]\((?!https?:\/\/)[^\s)\u{FFFC}]{0,2000}\)/u,
     describe: (found) =>
       `a link without a full address (${found}): it will show as text. Write the address in full, starting with "https://": only that leads to the same place from the changelog and from the release`,
+  },
+  {
+    pattern: /(?<!!)\[[^\]]{1,300}\]\(\u{FFFC}[^\s)]/u,
+    describe: () =>
+      'a link whose address has a square bracket, a backslash or brackets three deep: it will show as text. Write such a character as an address has it ("%5B" for "[", "%5D" for "]")',
   },
   {
     pattern: /~~\S[^~]{0,300}~~/,

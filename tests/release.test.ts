@@ -267,6 +267,7 @@ describe('release notes', () => {
     expect(() => writeNotes('### 1.2.4\n\n- One.')).toThrow(
       'Remove it: the release writes the heading of the entry, with its version, itself.'
     )
+    expect(writeNotes('### 2.0.0 migration\n\n- One.')).toBe('### 2.0.0 migration\n\n- One.')
   })
 
   it('show as it is typed everything that is not code, bold text or a link', () => {
@@ -346,6 +347,19 @@ describe('release notes', () => {
           `${String.fromCodePoint(0x1_01_00)}b**cx**${String.fromCodePoint(0x1_01_00)}d` +
           String.raw`\*\*`,
       ],
+      // Punctuation is what every reader has long known as such: next to a mark Unicode
+      // added since, the asterisks are text, as GitHub shows them.
+      [
+        `**y!**${String.fromCodePoint(0x1_1a_3f)} a`,
+        String.raw`\*\*y!\*\*` + `${String.fromCodePoint(0x1_1a_3f)} a`,
+      ],
+      // What a reading went through inside an address is read again from where it is:
+      // the bold text after this link is found, though reading bold from the start ran
+      // over it as part of an address.
+      [
+        '**[www.a**b](https://example.com/c)**x**y',
+        String.raw`\*\*[www.a\*\*b](https://example.com/c)**x**y`,
+      ],
       // A link says something: one whose text is only spaces is text.
       ['see [ ](https://example.com/a)', String.raw`see \[ \](<https://example.com/a>)`],
       // Code keeps its spaces, but for one on each side when it has one on both, as in
@@ -379,6 +393,12 @@ describe('release notes', () => {
         'See www.example.com/wiki/Example_(word) (and www.example.com/a).',
         'See [www.example.com/wiki/Example\\_(word)](<https://www.example.com/wiki/Example_(word)>) (and [www.example.com/a](https://www.example.com/a)).',
       ],
+      // A backtick ends an address, between angle brackets too: code is the same wherever
+      // text is read, in the text of a link as outside of it.
+      [
+        'see <https://example.com/a`> and [z](https://example.com/b) `',
+        String.raw`see \<<https://example.com/a>` + '`> and [z](https://example.com/b) `',
+      ],
       // An exclamation mark before the link the release writes would make an image of it.
       [
         'Wow!www.example.com is fixed.',
@@ -403,10 +423,19 @@ describe('release notes', () => {
       '[**a '.repeat(8000),
       '['.repeat(40_000),
       `https://example.com/${')'.repeat(40_000)}`,
+      // Backticks that open no code, in the text and where code is taken out of a line.
+      `${'`'.repeat(20_000)}${'a'.repeat(20_000)}`,
     ]) {
       const start = Date.now()
 
       expect(writeNotes(`- x ${text}`).length).toBeGreaterThan(text.length)
+      expect(Date.now() - start).toBeLessThan(4000)
+    }
+    // A title followed by a long run of spaces, or of the marks that close a heading.
+    for (const title of [`a${' '.repeat(50_000)}x`, `a ${'#'.repeat(50_000)}x`]) {
+      const start = Date.now()
+
+      expect(writeNotes(`### ${title}\n\n- x`)).toMatch(/^### a/)
       expect(Date.now() - start).toBeLessThan(4000)
     }
   })
@@ -471,7 +500,7 @@ describe('release notes', () => {
     ])
     expect(
       readNotes(
-        '- [x] A box, &mdash; a [link](https://example.com/a "with a title") and __two words__, not __proto__.',
+        '- [x] A box, &mdash; a [link](https://example.com/a "with a title") and __two words__, not __proto__, and [docs](https://example.com/?filter[a]=1).',
         undefined,
         { version: '1.2.4', level: undefined }
       ).notices.map((notice) => notice.message)
@@ -480,6 +509,7 @@ describe('release notes', () => {
       'a link with a title ([text](address "title")): the notes have none, and it will show as text. Leave the title out',
       'a box to tick ([x]): the notes have none, and it will show as text',
       'a character written as HTML writes it (&mdash;): it will show as it is typed, write the character itself',
+      'a link whose address has a square bracket, a backslash or brackets three deep: it will show as text. Write such a character as an address has it ("%5B" for "[", "%5D" for "]")',
     ])
     expect(
       notices.map((notice) => `${String(notice.lineNumber)}: ${notice.message}`)
@@ -571,6 +601,15 @@ describe('release notes', () => {
         )
       ).toStrictEqual([`${String(lineNumber)}: This line has an address with a charac`])
     }
+    // The semicolon that ends such a character is part of the address, and the line named
+    // is the one of the address, not one that has the same character elsewhere.
+    expect(
+      findNotesProblems(
+        '- The &amp; sign is kept.\n  See https://example.com/?a=1&amp;.',
+        undefined,
+        { version: '1.2.4', level: undefined }
+      ).map((found) => `${String(found.lineNumber)}: ${found.message.slice(0, 38)}`)
+    ).toStrictEqual(['2: This line has an address with a charac'])
     // In code, such an address is code.
     expect(writeNotes('- `https://example.com/?a&amp;b`')).toBe('- `https://example.com/?a&amp;b`')
     // A line that only has spaces of another kind is a blank line.

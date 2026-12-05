@@ -19,7 +19,7 @@ import path from 'node:path'
 import { isNormalizedError, noThrow } from '../utilities/no-throw'
 
 import { BYTE_ORDER_MARK } from './changelog'
-import { findAddresses, findLookalikes } from './notes-model'
+import { findAddresses, findLookalikes, removeInlineCode } from './notes-model'
 
 import type { Item, Notes, Section } from './notes-model'
 
@@ -52,17 +52,11 @@ const REGEX_HEADING = /^(?<indentation> {0,3})(?<marker>#{1,6})(?:\s+(?<title>\S
 /** Matches a line written as a heading without the space Markdown needs after the marker. */
 const REGEX_HEADING_WITHOUT_SPACE = /^#{1,6}[A-Z]/i
 
-/** Matches the closing marker a heading can end with (`### Title ###`). */
-const REGEX_HEADING_CLOSING = /[\t ]+#+[\t ]*$/
-
 /**
  * Matches a line that makes a heading of the line above it, or draws a rule: the marks of a
  * rule can have spaces between them, which makes one of "- ---" too.
  */
 const REGEX_UNDERLINE = /^\s*(?:=+\s*|-{2}\s*|(?:-[\t ]*){3,}|(?:\*[\t ]*){3,}|(?:_[\t ]*){3,})$/
-
-/** Matches inline code, between as many backticks as it starts with. */
-const REGEX_INLINE_CODE = /(?<fence>`+).*?\k<fence>/g
 
 /** Matches the line that opens a code block, capturing its marks and what follows them. */
 const REGEX_CODE_OPENING = /^(?<marks>`{3,}|~{3,})(?<language>(?:[^`~][^`]*)?)$/
@@ -76,6 +70,9 @@ const REGEX_CODE_CLOSING = /^(?:`{3,}|~{3,})$/
 /** Matches a line that would make a table of the lines around it: `| --- | :-: |`. */
 const REGEX_TABLE_LINE = /^(?=.*-)(?=.*[|:])[\t |:-]+$/
 
+/** Matches a title that is a version and nothing else, with or without its date. */
+const REGEX_VERSION_ONLY = /^\[?v?\d+\.\d+\.\d[\w.+-]*\]?(?:\s*\([^()]*\))?$/i
+
 /** Matches a character written as HTML writes it: an entity, by name or by number. */
 const REGEX_ENTITY = /&(?:#\d+|#x[\da-f]+|[a-z][\da-z]*);/i
 
@@ -83,8 +80,40 @@ const REGEX_ENTITY = /&(?:#\d+|#x[\da-f]+|[a-z][\da-z]*);/i
 const FREE_FORM_EXAMPLE =
   '### Bug Fixes\n\n- **Short name of the fix.** What was wrong, and what happens now.\n'
 
-/** Matches what a heading can end with that is not part of its title. */
-const REGEX_HEADING_ENDING = /[\s:.]+$/
+/** Matches a character a heading can end with that is not part of its title. */
+const REGEX_HEADING_ENDING = /^[\s:.]$/
+
+/**
+ * Take off a text the characters of a kind it ends with, one at a time: a pattern that looks
+ * for them from every place of a long run takes the square of its length.
+ *
+ * @param text - The text to shorten.
+ * @param ending - What matches one such character.
+ *
+ * @returns The text up to its last character of another kind.
+ */
+const removeEnding = (text: string, ending: RegExp): string => {
+  let end = text.length
+  while (end > 0 && ending.test(text.charAt(end - 1))) {
+    end--
+  }
+  return text.slice(0, end)
+}
+
+/**
+ * Take off the title of a heading the marks that close it (`### Title ###`): "#" marks at
+ * its end, with a space or a tab before them.
+ *
+ * @param title - What a heading has after its opening marks.
+ *
+ * @returns The title without its closing marks, or as it is when it has none.
+ */
+const removeHeadingClosing = (title: string): string => {
+  const withoutSpaces = removeEnding(title, /^[\t ]$/)
+  const withoutMarks = removeEnding(withoutSpaces, /^#$/)
+  const text = removeEnding(withoutMarks, /^[\t ]$/)
+  return withoutMarks === withoutSpaces || text === withoutMarks ? title : text
+}
 
 /** Matches the title of a heading that is a version, as the heading of an entry is. */
 const REGEX_VERSION_TITLE = /^(?:(?:release|version)\s+)?\[?v?\d+\.\d+\.\d+/
@@ -261,12 +290,13 @@ const readFreeFormRules = (lines: string[]): NotesRules => ({
       lines.flatMap((line) => {
         const title = /^###\s+(?<title>\S.*)$/.exec(line)?.groups?.title
         // A title says something: one made of marks only would be none once written.
-        // A version is no title either: it is the heading of the entry, which is not given.
+        // A version alone is no title either: it is the heading of the entry, which is not
+        // given.
         return title === undefined ||
           !/[\p{L}\p{N}]/u.test(title) ||
-          REGEX_VERSION_TITLE.test(title.toLowerCase())
+          REGEX_VERSION_ONLY.test(title.trim())
           ? []
-          : title.replace(REGEX_HEADING_CLOSING, '').trim()
+          : removeHeadingClosing(title).trim()
       })
     ),
   ],
@@ -531,14 +561,15 @@ export const readNotes = (
     line: string,
     heading: Record<string, string | undefined> | undefined
   ): void => {
-    const title = (heading?.title ?? '').replace(REGEX_HEADING_CLOSING, '').trim()
+    const title = removeHeadingClosing(heading?.title ?? '').trim()
     const sectionIndex =
       heading?.indentation === '' && heading.marker === '###' ? rules.sections.indexOf(title) : -1
     // The section the heading was most likely meant for, when it only differs from its title
     // by its case, its marker or what it ends with.
-    const writtenTitle = (heading === undefined ? line.replace(/^#+/, '') : title)
-      .trim()
-      .replace(REGEX_HEADING_ENDING, '')
+    const writtenTitle = removeEnding(
+      (heading === undefined ? line.replace(/^#+/, '') : title).trim(),
+      REGEX_HEADING_ENDING
+    )
       // Without the sign some tools put before a title.
       .replace(/^[^\p{L}\p{N}[]+/u, '')
       .toLowerCase()
@@ -1088,7 +1119,7 @@ export const readNotes = (
 
     // What is forbidden comes first: when a line has to go, that is the thing to know about
     // it. Most of it is looked for in the text, not in the code the text quotes.
-    const lineText = line.replaceAll(REGEX_INLINE_CODE, '')
+    const lineText = removeInlineCode(line)
     for (const forbidden of forbiddenPatterns) {
       const found = forbidden.expression.exec(forbidden.isInCode ? line : lineText)?.[0]
       if (found !== undefined) {
@@ -1130,7 +1161,11 @@ export const readNotes = (
       if (entity === undefined) {
         continue
       }
-      const offset = part.lines.findIndex((partLine) => partLine.includes(entity))
+      // The line that has the address: one that starts with "www." is held with "https://".
+      const written = [address, address.replace(/^https:\/\//, '')]
+      const offset = part.lines.findIndex((partLine) =>
+        written.some((form) => partLine.includes(form))
+      )
       const lineNumber = part.lineNumber + Math.max(0, offset)
       if (entityLineNumbers.has(lineNumber)) {
         continue
