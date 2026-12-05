@@ -76,8 +76,9 @@ Format:
   one of its lines is indented at least as much as the line that opens it; the lines that
   open and close it have nothing else on them, and it is not in a quote. No rule (`---`).
 - No table: write each row as a list item. GitHub does not read what follows a table as
-  Markdown alone does, so the release cannot check it, and a line made only of `|`, `-` and
-  `:` is refused wherever it is.
+  Markdown alone does, so the release cannot check it, and a line that has only hyphens with
+  bars or colons (`| --- |`, `--- | ---`, `:-:`) is refused wherever it is, in a code block too: an
+  example made of such a line goes in backticks in the text of its item.
 - No item left empty, as a placeholder (such as `- …`, `- TODO`, `- TBD`, `- None`, `- N/A`) or copied from
   the example the command shows: a section with nothing to say is left out.
 - No HTML: write Markdown, and put code in backticks, a type such as `Promise<string>`

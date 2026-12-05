@@ -2639,6 +2639,14 @@ describe('what release notes can do to the changelog', () => {
     expect(normalizeReleaseNotes('- item\tone')).toBe('- item\tone')
   })
 
+  it('names a line that has several tags once, with each of them', () => {
+    expect(() =>
+      normalizeReleaseNotes('- Accepts a Promise<Buffer> and returns a Promise<Properties>.')
+    ).toThrow(
+      '🚨 the release notes have HTML (line 1: - Accepts a Promise<Buffer> and returns a Promise<Properties>., at "<Buffer>" and "<Properties>"): '
+    )
+  })
+
   it('refuses a table, after which GitHub does not read the notes as Markdown alone does', () => {
     // Every way to write the line that makes a table for GitHub, under its first row.
     for (const row of [
@@ -2654,7 +2662,7 @@ describe('what release notes can do to the changelog', () => {
       '   -- | --',
     ]) {
       expect(() => normalizeReleaseNotes(`- Sizes:\n\n  | a | b |\n  ${row}\n  | 1 | 2 |`)).toThrow(
-        `🚨 the release notes have a table (line 4:   ${row}): a line made only of "|", "-" and ":" makes a table of the lines around it, and GitHub reads what follows a table in its own way, which this release cannot check. Write each row as an item of the list ("- name: value").`
+        `🚨 the release notes have a table (line 4:   ${row}): a line that has only hyphens with bars or colons (such as "| --- |") makes a table of the lines around it, and GitHub reads what follows a table in its own way, which this release cannot check. Write each row as an item of the list ("- name: value"). A line that is not part of a table is refused as well, in a code block too: remove it, or show it in backticks in the text of an item (\`-:\`) if it is an example.`
       )
     }
     // In a quote and under any item, and every such line is named.
@@ -2663,13 +2671,14 @@ describe('what release notes can do to the changelog', () => {
     ).toThrow('a table (line 2:   > -- | --; line 5:    :- | -:; line 8:   > - |): ')
     // In a code block too: what a block is does not decide whether the line is refused.
     expect(() => normalizeReleaseNotes('- One:\n\n  ```md\n  | a |\n  | - |\n  ```')).toThrow(
-      'a table (line 5:   | - |): a line made only of "|", "-" and ":" makes a table of the lines around it, and GitHub reads what follows a table in its own way, which this release cannot check. Write each row as an item of the list ("- name: value"). Such a line is refused in a code block too: show that example in another way.'
+      'a table (line 5:   | - |): a line that has only hyphens with bars or colons (such as "| --- |") makes a table of the lines around it, and GitHub reads what follows a table in its own way, which this release cannot check. Write each row as an item of the list ("- name: value"). A line that is not part of a table is refused as well, in a code block too: remove it, or show it in backticks in the text of an item (`-:`) if it is an example.'
     )
     // A bar, a hyphen or a colon in a line that has something else makes no table.
     for (const notes of [
       '- A bar | in the text of an item.',
       '- The option takes `a|b`, and `| --- |` is in backticks.',
       '- Smaller: 3.1 kB - 2.9 kB.',
+      '- A key made of separators, `-:`, is read again, and one shown alone:\n  `:-`',
       '- A colon or a bar alone on its line\n  :\n  |\n  makes no table.',
       '- One:\n\n  ```properties\n  key : value\n  other = a | b\n  ```',
     ]) {

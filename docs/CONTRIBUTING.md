@@ -117,6 +117,7 @@ build tools they are exempt from the runtime-agnostic ban on Node.js APIs (`esli
 ## Development Commands
 
 ```bash
+npm ci                    # Install the dependencies, as the lockfile has them
 npm test                  # Run tests with coverage (must be 100%)
 npm run build             # Full build: lint, unused-code check, compile, package check, test, measure size
 npm run knip              # Report unused files, exports and dependencies
@@ -125,6 +126,10 @@ npm run benchmark         # Compare benchmarks against latest published version
 npm run size              # Compare bundle sizes against latest published version
 npm run release -- brief  # What changed since the last release (see Releasing)
 ```
+
+The lockfile is written without the peer dependencies npm would add by itself, which `.npmrc`
+says (`legacy-peer-deps`): `npm ci` fails without that setting. Every other command needs the
+dependencies installed, the release commands included.
 
 `check-package` runs `publint` and `attw` against the packed tarball, in every resolution mode
 `attw` knows, including TypeScript's legacy `node10`. That mode cannot read the `exports` map:

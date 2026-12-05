@@ -733,13 +733,12 @@ const findContentHazard = (normalizedNotes: string, lines: string[]): string | u
   if (tableIndexes.length > 0) {
     const tablePlaces = tableIndexes.map((index) => `line ${String(index + 1)}: ${lines[index]}`)
     hazards.push(
-      `🚨 the release notes have a table (${tablePlaces.join('; ')}): a line made only of "|", "-" ` +
-        'and ":" makes a table of the lines around it, and GitHub reads what follows a table in ' +
-        'its own way, which this release cannot check. Write each row as an item of the list ' +
-        '("- name: value").' +
-        (tableIndexes.some((index) => codeBlockLines[index] !== 'outside')
-          ? ' Such a line is refused in a code block too: show that example in another way.'
-          : '')
+      `🚨 the release notes have a table (${tablePlaces.join('; ')}): a line that has only hyphens ` +
+        'with bars or colons (such as "| --- |") makes a table of the lines around it, and GitHub ' +
+        'reads what follows a table in its own way, which this release cannot check. Write each ' +
+        'row as an item of the list ("- name: value"). A line that is not part of a table is ' +
+        'refused as well, in a code block too: remove it, or show it in backticks in the text ' +
+        'of an item (`-:`) if it is an example.'
     )
   }
   const htmlPlaces = lines.flatMap((line, index) =>
@@ -865,31 +864,39 @@ const findContentHazard = (normalizedNotes: string, lines: string[]): string | u
   }
   // Every line of what the parser read as HTML (a block of it has several), with the tag
   // itself when it is only a part of its line.
-  const parsedHtmlPlaces = tokens.html.flatMap((token) =>
+  const parsedHtml = tokens.html.flatMap((token) =>
     token.raw
       .split('\n')
       .filter((line) => line.trim() !== '')
       .map((part) => {
         const place = describePlace(lines, part)
-        return place.replace(/^line \d+: /, '').trim() === part.trim()
-          ? place
-          : `${place}, at "${part.trim()}"`
+        return {
+          place,
+          tag: place.replace(/^line \d+: /, '').trim() === part.trim() ? undefined : part.trim(),
+        }
       })
   )
-  // Every place once, so that one run says all there is to take out: a line the look at the
-  // text found too is named as the parser names it.
-  const allHtmlPlaces = [
-    ...new Set([
-      ...htmlPlaces.filter((place) =>
-        parsedHtmlPlaces.every((parsedPlace) => !parsedPlace.startsWith(place))
-      ),
-      ...parsedHtmlPlaces,
-    ]),
-  ].toSorted(
-    (first, second) =>
-      Number(/^line (?<number>\d+)/.exec(first)?.groups?.number ?? 0) -
-      Number(/^line (?<number>\d+)/.exec(second)?.groups?.number ?? 0)
+  // Every line once, with each tag it has, so that one run says all there is to take out: a
+  // line the look at the text found too is named as the parser names it.
+  const tagsByPlace = new Map<string, Set<string>>(
+    htmlPlaces.map((place) => [place, new Set<string>()])
   )
+  for (const { place, tag } of parsedHtml) {
+    const tags = tagsByPlace.get(place) ?? new Set<string>()
+    if (tag !== undefined) {
+      tags.add(tag)
+    }
+    tagsByPlace.set(place, tags)
+  }
+  const allHtmlPlaces = [...tagsByPlace]
+    .toSorted(
+      ([first], [second]) =>
+        Number(/^line (?<number>\d+)/.exec(first)?.groups?.number ?? 0) -
+        Number(/^line (?<number>\d+)/.exec(second)?.groups?.number ?? 0)
+    )
+    .map(([place, tags]) =>
+      tags.size === 0 ? place : `${place}, at ${[...tags].map((tag) => `"${tag}"`).join(' and ')}`
+    )
   if (allHtmlPlaces.length > 0) {
     hazards.push(describeHtmlHazard(allHtmlPlaces))
   }
