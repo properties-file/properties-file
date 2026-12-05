@@ -267,8 +267,8 @@ export const findRenderingHazards = (
   } else if (formattedDefinitionLines.length > 0) {
     notesHazard =
       `🚨 once formatted, the release notes define a link for the whole changelog (${describeLines(formattedNotes, formattedDefinitionLines)}, as prettier writes it): ` +
-      'the notes have it in parts, on several lines or after a table, which GitHub reads as ' +
-      'a definition, "[label]: url". It changes every "[label]" of the changelog. Find the ' +
+      'the notes have it in parts, on several lines, which GitHub reads as a definition, ' +
+      '"[label]: url". It changes every "[label]" of the changelog. Find the ' +
       'lines of the notes that have those words, and write the link where it is used: ' +
       '[text](url).'
   } else if (notesHeadingLines.length > 0) {
@@ -281,7 +281,7 @@ export const findRenderingHazards = (
     notesHazard =
       `🚨 once formatted, the release notes have a heading that renders like the heading of a changelog entry (${describeLines(formattedNotes, formattedHeadingLines)}, as prettier writes it): ` +
       'the notes have a version and a line under it that prettier writes as a heading ' +
-      '(after a table or a list item that is empty). Remove those lines: the release writes ' +
+      '(after a list item that is empty). Remove those lines: the release writes ' +
       'the heading of the entry itself.'
   }
   return {

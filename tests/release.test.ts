@@ -2567,7 +2567,7 @@ describe('what release notes can do to the changelog', () => {
       expect(
         judge(NOTES, previousChangelog, [withNotes(NOTES)], '- One.\n\n2. [some words]: /url')
       ).toBe(
-        '🚨 once formatted, the release notes define a link for the whole changelog (line 3: 2. [some words]: /url, as prettier writes it): the notes have it in parts, on several lines or after a table, which GitHub reads as a definition, "[label]: url". It changes every "[label]" of the changelog. Find the lines of the notes that have those words, and write the link where it is used: [text](url).'
+        '🚨 once formatted, the release notes define a link for the whole changelog (line 3: 2. [some words]: /url, as prettier writes it): the notes have it in parts, on several lines, which GitHub reads as a definition, "[label]: url". It changes every "[label]" of the changelog. Find the lines of the notes that have those words, and write the link where it is used: [text](url).'
       )
 
       // A heading that renders like the one of an entry, in spellings only rendering shows.
@@ -2589,15 +2589,8 @@ describe('what release notes can do to the changelog', () => {
         )
       }
       // One that only prettier makes a heading, and those that are not one of an entry.
-      expect(
-        judge(
-          NOTES,
-          previousChangelog,
-          [withNotes(NOTES)],
-          `| a   |\n| --- |\n\n-\n\n[1.2.4]${link}\n---`
-        )
-      ).toBe(
-        `🚨 once formatted, the release notes have a heading that renders like the heading of a changelog entry (line 6: [1.2.4]${link}, as prettier writes it): the notes have a version and a line under it that prettier writes as a heading (after a table or a list item that is empty). Remove those lines: the release writes the heading of the entry itself.`
+      expect(judge(NOTES, previousChangelog, [withNotes(NOTES)], `-\n\n[1.2.4]${link}\n---`)).toBe(
+        `🚨 once formatted, the release notes have a heading that renders like the heading of a changelog entry (line 3: [1.2.4]${link}, as prettier writes it): the notes have a version and a line under it that prettier writes as a heading (after a list item that is empty). Remove those lines: the release writes the heading of the entry itself.`
       )
       for (const heading of [
         `### [1.2.4]${link}`,
@@ -2644,6 +2637,44 @@ describe('what release notes can do to the changelog', () => {
     )
     // A tab is not one.
     expect(normalizeReleaseNotes('- item\tone')).toBe('- item\tone')
+  })
+
+  it('refuses a table, after which GitHub does not read the notes as Markdown alone does', () => {
+    // Every way to write the line that makes a table for GitHub, under its first row.
+    for (const row of [
+      '| --- | --- |',
+      '--- | ---',
+      '-|-',
+      ':-: | -:',
+      '|-',
+      ':--',
+      ':-:',
+      '-- |',
+      '\t--\t|\t--',
+      '   -- | --',
+    ]) {
+      expect(() => normalizeReleaseNotes(`- Sizes:\n\n  | a | b |\n  ${row}\n  | 1 | 2 |`)).toThrow(
+        `🚨 the release notes have a table (line 4:   ${row}): a line made only of "|", "-" and ":" makes a table of the lines around it, and GitHub reads what follows a table in its own way, which this release cannot check. Write each row as an item of the list ("- name: value").`
+      )
+    }
+    // In a quote and under any item, and every such line is named.
+    expect(() =>
+      normalizeReleaseNotes('- > a | b\n  > -- | --\n\n1. c | d\n   :- | -:\n* e\n+ > f |\n  > - |')
+    ).toThrow('a table (line 2:   > -- | --; line 5:    :- | -:; line 8:   > - |): ')
+    // In a code block too: what a block is does not decide whether the line is refused.
+    expect(() => normalizeReleaseNotes('- One:\n\n  ```md\n  | a |\n  | - |\n  ```')).toThrow(
+      'a table (line 5:   | - |): a line made only of "|", "-" and ":" makes a table of the lines around it, and GitHub reads what follows a table in its own way, which this release cannot check. Write each row as an item of the list ("- name: value"). Such a line is refused in a code block too: show that example in another way.'
+    )
+    // A bar, a hyphen or a colon in a line that has something else makes no table.
+    for (const notes of [
+      '- A bar | in the text of an item.',
+      '- The option takes `a|b`, and `| --- |` is in backticks.',
+      '- Smaller: 3.1 kB - 2.9 kB.',
+      '- A colon or a bar alone on its line\n  :\n  |\n  makes no table.',
+      '- One:\n\n  ```properties\n  key : value\n  other = a | b\n  ```',
+    ]) {
+      expect(normalizeReleaseNotes(notes)).toBe(notes)
+    }
   })
 
   it('refuses a code block whose last line is code for Markdown', () => {
@@ -2726,27 +2757,18 @@ describe('what release notes can do to the changelog', () => {
         )
       }
 
-      for (const isDryRun of [true, false]) {
-        expect(() =>
-          releaseIn(repository, 'patch', {
-            isDryRun,
-            notes: '| a |\n| - |\n| x |\n2. [some\n   words]: /url',
-          })
-        ).toThrow(
-          '🚨 once formatted, the release notes define a link for the whole changelog (line '
-        )
-      }
-
-      // A definition in parts after a table in a quote or in a nested list: GitHub ends the
-      // table there, Markdown alone does not, and prettier writes the definition on one line.
+      // A definition in parts after a table, in a quote or in a nested list: GitHub ends the
+      // table there and reads a definition, where Markdown alone reads one paragraph. The
+      // table is what is refused: without one, both read the notes as the same blocks.
       for (const notes of [
+        '| a |\n| - |\n| x |\n2. [some\n   words]: /url',
         '- > | a |\n  > | - |\n  [some\n  words]: https://example.com',
         '- - | a |\n    | - |\n  [some\n  words]: https://example.com',
         '1. > | a |\n   > | - |\n   [some\n   words]:\n   https://example.com',
       ]) {
         for (const isDryRun of [true, false]) {
           expect(() => releaseIn(repository, 'patch', { isDryRun, notes })).toThrow(
-            /^🚨 once CHANGELOG\.md is formatted with prettier, the release notes have something they do not show as they are written: parts of it are on several lines, which prettier puts together\. What follows names the lines as prettier writes them: find the same words in the notes\.\n\n🚨 the release notes define a link for the whole changelog \(line 3: {3,4}\[some words\]: https:\/\/example\.com\): /
+            /^🚨 the release notes have a table \(line 2: [\t >]*\| - \|\): /
           )
         }
       }

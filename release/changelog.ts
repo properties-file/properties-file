@@ -76,6 +76,28 @@ const hasFootnoteText = (line: string): boolean => {
 /** Matches the definition of a footnote, at the beginning of a line of a file. */
 const REGEX_FOOTNOTE_DEFINITION = /^(?:[\t >]|[*+-][\t ]|\d+[.)][\t ])*\[\^[^\]]+\]:/
 
+/** Matches the marks of what a line is in, at its beginning: a quote, a list item. */
+const REGEX_CONTAINER_MARKS = /^(?:[\t >]|[*+][\t ]|\d+[.)][\t ])*/
+
+/** Matches a line made only of what the line under the first row of a table is made of. */
+const REGEX_TABLE_MARKS = /^[\t\v\f |:-]+$/
+
+/**
+ * Check whether a line could make a table of the lines around it: the line GitHub asks for
+ * under the first row, `| --- | :-: |`, with or without its first and last bars. Nothing is
+ * asked of the row above it, or of how many cells each has: a line that could be one is
+ * refused wherever it is, so that no table is left for GitHub to read.
+ *
+ * @param line - A line of release notes, as it is written.
+ *
+ * @returns `true` if the line has only bars, hyphens, colons and spaces, with a hyphen and a
+ *   bar or a colon (hyphens alone are a rule or underline a heading).
+ */
+const isTableLine = (line: string): boolean => {
+  const row = line.replace(REGEX_CONTAINER_MARKS, '')
+  return REGEX_TABLE_MARKS.test(row) && row.includes('-') && /[|:]/.test(row)
+}
+
 /** Matches a caret, as it is or as one of the entities Markdown reads as one. */
 const REGEX_CARET = /\^|&#0*94;|&#x0*5e;|&Hat;/i
 
@@ -704,6 +726,22 @@ const findContentHazard = (normalizedNotes: string, lines: string[]): string | u
       ? line.replaceAll(REGEX_INLINE_CODE, () => INLINE_CODE_MARK)
       : ''
   )
+  // A table, which GitHub adds to Markdown, and the one thing it adds that changes where a
+  // block ends: what follows a table is a new block for GitHub (a link definition, a heading)
+  // where Markdown alone reads the same paragraph. Without tables, both read the same blocks.
+  const tableIndexes = lines.flatMap((line, index) => (isTableLine(line) ? index : []))
+  if (tableIndexes.length > 0) {
+    const tablePlaces = tableIndexes.map((index) => `line ${String(index + 1)}: ${lines[index]}`)
+    hazards.push(
+      `🚨 the release notes have a table (${tablePlaces.join('; ')}): a line made only of "|", "-" ` +
+        'and ":" makes a table of the lines around it, and GitHub reads what follows a table in ' +
+        'its own way, which this release cannot check. Write each row as an item of the list ' +
+        '("- name: value").' +
+        (tableIndexes.some((index) => codeBlockLines[index] !== 'outside')
+          ? ' Such a line is refused in a code block too: show that example in another way.'
+          : '')
+    )
+  }
   const htmlPlaces = lines.flatMap((line, index) =>
     REGEX_HTML_START.test(textLines[index]) ? `line ${String(index + 1)}: ${line}` : []
   )
