@@ -2659,6 +2659,39 @@ describe('what release notes can do to the changelog', () => {
         '- An x.\n- Fix <!--\n  x\n  --> y.',
         'line 2: - Fix <!--, at "<!--"; line 3:   x; line 4:   --> y., at "-->"',
       ],
+      // The same tag where it is no tag: escaped, the address of a link, in code on two lines.
+      [
+        '- A <b>x</b>.\n- B \\<b> c.\n- D <b>y</b> <i>z</i>.',
+        'line 1: - A <b>x</b>., at "<b>" and "</b>"; line 3: - D <b>y</b> <i>z</i>., at "<b>" and "</b>" and "<i>" and "</i>"',
+      ],
+      [
+        '- A <b>x</b>.\n- B [link](<b>).\n- D <b>y</b>.',
+        'line 1: - A <b>x</b>., at "<b>" and "</b>"; line 3: - D <b>y</b>., at "<b>" and "</b>"',
+      ],
+      [
+        '- A <br/> b `c\n  <br/> d`.\n- E <br/> <i>x</i>.',
+        'line 1: - A <br/> b `c, at "<br/>"; line 3: - E <br/> <i>x</i>., at "<br/>" and "<i>" and "</i>"',
+      ],
+      // In code that is only indented, before the line that has it.
+      [
+        'Some text:\n\n    <b>indented</b>\n\n- Real <b>bold</b>.',
+        'line 5: - Real <b>bold</b>., at "<b>" and "</b>"',
+      ],
+      // Between backticks that are escaped.
+      [
+        '- Use `<b>` for bold.\n- Escaped \\`<b>\\` is a tag.',
+        'line 2: - Escaped \\`<b>\\` is a tag., at "<b>"',
+      ],
+      // A block of HTML that holds what a code block above has too.
+      [
+        '- Example:\n\n  ```js\n  const b = 1\n  ```\n\n- Then:\n\n  <details>\n  ```\n  const b = 1\n  ```\n  </details>',
+        'line 9:   <details>; line 10:   ```; line 11:   const b = 1; line 12:   ```; line 13:   </details>',
+      ],
+      // A tag on two lines.
+      [
+        '- A <a\n  href="/help">Help</a> link.',
+        'line 1: - A <a, at "<a"; line 2:   href="/help">Help</a> link., at "href="/help">" and "</a>"',
+      ],
     ]) {
       expect(() => normalizeReleaseNotes(notes)).toThrow(
         `🚨 the release notes have HTML (${places}): `
@@ -2698,7 +2731,7 @@ describe('what release notes can do to the changelog', () => {
     ).toThrow('a table (line 2:   > -- | --; line 5:    :- | -:; line 8:   > - |): ')
     // In a code block too: what a block is does not decide whether the line is refused.
     expect(() => normalizeReleaseNotes('- One:\n\n  ```md\n  | a |\n  | - |\n  ```')).toThrow(
-      '🚨 the release notes have, in a code block, a line that makes a table outside of one (line 5:   | - |): a line that has only hyphens with bars or colons is refused wherever it is, since GitHub reads what follows a table in its own way, which this release cannot check. Show it in backticks in the text of an item (`-:`), or give another example.'
+      '🚨 the release notes have, in a code block, a line that would make a table outside of a code block (line 5:   | - |): a line that has only hyphens with bars or colons is refused wherever it is, since GitHub reads what follows a table in its own way, which this release cannot check. Show that line in backticks in the text of an item, or give another example.'
     )
     // Both in the same notes: each is told what it is.
     expect(() =>
@@ -2706,7 +2739,7 @@ describe('what release notes can do to the changelog', () => {
         '- Sizes:\n\n  | a |\n  | - |\n\n- One:\n\n  ```properties\n  -:\n  ```'
       )
     ).toThrow(
-      /^🚨 the release notes have a table \(line 4: {3}\| - \|\): .+\n\n🚨 the release notes have, in a code block, a line that makes a table outside of one \(line 9: {3}-:\): /
+      /^🚨 the release notes have a table \(line 4: {3}\| - \|\): .+\n\n🚨 the release notes have, in a code block, a line that would make a table outside of a code block \(line 9: {3}-:\): /
     )
     // A bar, a hyphen or a colon in a line that has something else makes no table.
     for (const notes of [

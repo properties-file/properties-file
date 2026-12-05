@@ -363,6 +363,76 @@ const findTokens = (value: unknown, type: string): MarkdownToken[] => {
   return [...found, ...Object.values(value).flatMap((child: unknown) => findTokens(child, type))]
 }
 
+/** A line of what the parser read as HTML. */
+type HtmlLine = {
+  /** The index of the line in the text. */
+  index: number
+  /** What the line has of that HTML, without the spaces around it. */
+  part: string
+}
+
+/**
+ * Find the lines of what the parser read as HTML, by where each thing it found is. The text
+ * of each thing follows the text of the one before it, in what holds them both (the notes, a
+ * list item, a quote, a paragraph), with the same line breaks as the notes: its line is
+ * counted, not looked for by its words, which code or another line can have too.
+ *
+ * @param tokens - What {@link readMarkdown} returned, or the things one of them holds.
+ * @param firstIndex - The index of the line the first of them starts on.
+ *
+ * @returns Every line that has HTML, in the order of the text.
+ */
+const findHtmlLines = (tokens: unknown, firstIndex: number): HtmlLine[] => {
+  /**
+   * Find the lines of the HTML in the cells of a table row.
+   *
+   * @param cells - The cells of the row.
+   * @param index - The index of the line the row is on.
+   *
+   * @returns Every line that has HTML.
+   */
+  const findCellHtmlLines = (cells: unknown, index: number): HtmlLine[] =>
+    Array.isArray(cells)
+      ? cells.flatMap((cell: unknown) =>
+          typeof cell === 'object' && cell !== null && 'tokens' in cell
+            ? findHtmlLines(cell.tokens, index)
+            : []
+        )
+      : []
+  const elements: unknown[] = Array.isArray(tokens) ? tokens : []
+  const htmlLines: HtmlLine[] = []
+  let index = firstIndex
+  for (const token of elements) {
+    if (
+      typeof token !== 'object' ||
+      token === null ||
+      !('raw' in token) ||
+      typeof token.raw !== 'string'
+    ) {
+      continue
+    }
+    if ('type' in token && token.type === 'html') {
+      for (const [offset, line] of token.raw.split('\n').entries()) {
+        if (line.trim() !== '') {
+          htmlLines.push({ index: index + offset, part: line.trim() })
+        }
+      }
+    } else {
+      const rows: unknown[] = 'rows' in token && Array.isArray(token.rows) ? token.rows : []
+      htmlLines.push(
+        // What a list holds, then what an item, a quote or a paragraph holds.
+        ...findHtmlLines('items' in token ? token.items : undefined, index),
+        ...findHtmlLines('tokens' in token ? token.tokens : undefined, index),
+        // A table: its first row, the line of marks under it, then one line for each row.
+        ...findCellHtmlLines('header' in token ? token.header : undefined, index),
+        ...rows.flatMap((row, rowIndex) => findCellHtmlLines(row, index + 2 + rowIndex))
+      )
+    }
+    index += token.raw.split('\n').length - 1
+  }
+  return htmlLines
+}
+
 /**
  * Say where something the parser found is in the text, for an error.
  *
@@ -757,10 +827,10 @@ const findContentHazard = (normalizedNotes: string, lines: string[]): string | u
   const codeTablePlaces = describeTableLines(true)
   if (codeTablePlaces !== '') {
     hazards.push(
-      `🚨 the release notes have, in a code block, a line that makes a table outside of one (${codeTablePlaces}): ` +
+      `🚨 the release notes have, in a code block, a line that would make a table outside of a code block (${codeTablePlaces}): ` +
         'a line that has only hyphens with bars or colons is refused wherever it is, since ' +
         'GitHub reads what follows a table in its own way, which this release cannot check. ' +
-        'Show it in backticks in the text of an item (`-:`), or give another example.'
+        'Show that line in backticks in the text of an item, or give another example.'
     )
   }
   const htmlPlaces = lines.flatMap((line, index) =>
@@ -847,7 +917,7 @@ const findContentHazard = (normalizedNotes: string, lines: string[]): string | u
     const allTokens = readMarkdown(`${normalizedNotes}\n`)
     return {
       headings: findTokens(allTokens, 'heading'),
-      html: findTokens(allTokens, 'html'),
+      htmlLines: findHtmlLines(allTokens, 0),
       linkLabels: readLinkLabels(normalizedNotes),
     }
   })
@@ -886,42 +956,24 @@ const findContentHazard = (normalizedNotes: string, lines: string[]): string | u
   }
   // Every line of what the parser read as HTML (a block of it has several), with the tag
   // itself when it is only a part of its line.
-  // Each part is looked for in the text that is not code, after the part before it: the same
-  // tag can be in code on a line above, or on several lines, and each one is on its own.
-  let searchStart = { index: 0, column: 0 }
-  /**
-   * Find the line of text that has the next part of what the parser read as HTML.
-   *
-   * @param part - A line of that HTML, without the spaces around it.
-   *
-   * @returns The index of the first line that has it after the part found before, or `-1`.
-   */
-  const findNextTextLine = (part: string): number => {
-    const { index: startIndex, column } = searchStart
-    const index = textLines.findIndex(
-      (line, lineIndex) =>
-        lineIndex >= startIndex && line.includes(part, lineIndex === startIndex ? column : 0)
-    )
-    if (index !== -1) {
-      searchStart = {
-        index,
-        column: textLines[index].indexOf(part, index === startIndex ? column : 0) + part.length,
-      }
-    }
-    return index
-  }
-  const parsedHtml = tokens.html.flatMap((token) =>
-    token.raw
-      .split('\n')
-      .map((line) => line.trim())
-      .filter((part) => part !== '')
-      .map((part) => {
-        const index = findNextTextLine(part)
-        const place =
-          index === -1 ? describePlace(lines, part) : `line ${String(index + 1)}: ${lines[index]}`
-        return { place, tag: place.replace(/^line \d+: /, '').trim() === part ? undefined : part }
+  // The line the parser counts is the one, where it reads the notes as Markdown does. Where
+  // it does not (a quote right under a list item), its count can be a line or two off: the
+  // line named is the closest one that has the words, and the first of two as close.
+  const parsedHtml = tokens.htmlLines.map(({ index: countedIndex, part }) => {
+    const index = lines
+      .flatMap((line, lineIndex) => (line.includes(part) ? lineIndex : []))
+      .toSorted((first, second) => {
+        const difference = Math.abs(first - countedIndex) - Math.abs(second - countedIndex)
+        return difference === 0 ? first - second : difference
       })
-  )
+      .at(0)
+    return index === undefined
+      ? { place: part, tag: undefined }
+      : {
+          place: `line ${String(index + 1)}: ${lines[index]}`,
+          tag: lines[index].trim() === part ? undefined : part,
+        }
+  })
   // Every line once, with each tag it has, so that one run says all there is to take out: a
   // line the look at the text found too is named as the parser names it.
   const tagsByPlace = new Map<string, Set<string>>(
