@@ -79,7 +79,7 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Install dependencies
-        run: npm ci --legacy-peer-deps
+        run: npm ci
 
       # Before the build, so that a version without a changelog entry stops here.
       - name: Read the release notes from CHANGELOG.md
