@@ -63,6 +63,11 @@ type Part =
       language: string
       /** Its lines, without the indentation of the block. */
       lines: string[]
+      /**
+       * Which of its empty lines are written with the indentation of the block, by their place
+       * in the lines: prettier writes those inside a string or a comment of the code that way.
+       */
+      paddedLines?: number[]
     }
   | {
       /** The items under the item. */
@@ -841,22 +846,38 @@ const renderInlines = (inlines: Inline[], isAtLineStart: boolean): string => {
   return rendered
 }
 
+/** A code block as prettier wrote it. */
+type FormattedCodeBlock = {
+  /** Its lines, without the indentation of the block. */
+  lines: string[]
+  /** Which of its empty lines prettier wrote with the indentation of the block. */
+  paddedLines: number[]
+}
+
 /**
  * Write a code block.
  *
- * @param language - The name of its language, or an empty string.
- * @param lines - Its lines.
+ * @param block - Its language, its lines, and which of its empty lines are indented.
+ * @param indentation - The spaces before each of its lines.
  *
  * @returns Its lines between two lines of backticks: more of them than any line of the code
- *   has in a row, so that none can close the block.
+ *   has in a row, so that none can close the block. An empty line has no indentation, unless
+ *   prettier writes it with one.
  */
-const renderCodeBlock = (language: string, lines: string[]): string[] => {
+const renderCodeBlock = (block: Extract<Part, { kind: 'code' }>, indentation: string): string[] => {
   const longestRun = Math.max(
     0,
-    ...lines.flatMap((line) => (line.match(/`+/g) ?? []).map((run) => run.length))
+    ...block.lines.flatMap((line) => (line.match(/`+/g) ?? []).map((run) => run.length))
   )
   const marks = '`'.repeat(Math.max(3, longestRun + 1))
-  return [`${marks}${language}`, ...lines, marks]
+  const paddedLines = new Set(block.paddedLines)
+  return [
+    `${indentation}${marks}${block.language}`,
+    ...block.lines.map((line, index) =>
+      line === '' && !paddedLines.has(index) ? '' : `${indentation}${line}`
+    ),
+    `${indentation}${marks}`,
+  ]
 }
 
 /**
@@ -874,11 +895,14 @@ const isLooseItem = (item: Item): boolean =>
  * Write the items of a list.
  *
  * @param items - What the list has, in order.
+ * @param indentation - The spaces before each of its lines: none for the list of a section.
  *
- * @returns The lines of the list, without indentation.
+ * @returns The lines of the list.
  */
-const renderItems = (items: Item[]): string[] => {
+const renderItems = (items: Item[], indentation: string): string[] => {
   const lines: string[] = []
+  // What an item has is under its text, two spaces further than its mark.
+  const contentIndentation = `${indentation}  `
   for (const [index, item] of items.entries()) {
     const isLoose = isLooseItem(item)
     const itemLines: string[] = []
@@ -888,26 +912,59 @@ const renderItems = (items: Item[]): string[] => {
       }
       if (part.kind === 'text') {
         const inlines = readInline(part.lines.join('\n'))
-        itemLines.push(...renderInlines(inlines, true).split('\n'))
+        itemLines.push(
+          ...renderInlines(inlines, true)
+            .split('\n')
+            .map((line) => (line === '' ? '' : `${contentIndentation}${line}`))
+        )
       } else if (part.kind === 'code') {
-        itemLines.push(...renderCodeBlock(part.language, part.lines))
+        itemLines.push(...renderCodeBlock(part, contentIndentation))
       } else {
-        itemLines.push(...renderItems(part.items))
+        itemLines.push(...renderItems(part.items, contentIndentation))
       }
     }
-    lines.push(
-      ...itemLines.map((line, lineIndex) => {
-        if (lineIndex === 0) {
-          return `- ${line}`
-        }
-        return line === '' ? '' : `  ${line}`
-      })
-    )
+    // The first line of an item is its text, after its mark.
+    const [firstLine = '', ...otherLines] = itemLines
+    lines.push(`${indentation}- ${firstLine.slice(contentIndentation.length)}`, ...otherLines)
     if (isLoose && index < items.length - 1) {
       lines.push('')
     }
   }
   return lines
+}
+
+/**
+ * Matches the line that opens a code block in an entry this module wrote. It has nothing after
+ * its marks but the name of a language: a line of text that starts with inline code has other
+ * backticks.
+ */
+const REGEX_WRITTEN_CODE_OPENING = /^(?<indentation> *)(?<marks>`{3,})[^`]*$/
+
+/**
+ * Check whether a line of what this module wrote is in a code block.
+ *
+ * @param lines - Lines this module wrote, from a line that is in no code block.
+ * @param index - The place of one of them.
+ *
+ * @returns `true` if that line is the code of a block, or one of the two lines of marks
+ *   around it.
+ */
+export const isCodeBlockLine = (lines: string[], index: number): boolean => {
+  // The line that closes the block a line is in.
+  let closing: string | undefined
+  for (const [lineIndex, line] of lines.entries()) {
+    const wasOpen = closing !== undefined
+    if (closing === undefined) {
+      const opening = REGEX_WRITTEN_CODE_OPENING.exec(line)?.groups
+      closing = opening === undefined ? undefined : `${opening.indentation}${opening.marks}`
+    } else if (line === closing) {
+      closing = undefined
+    }
+    if (lineIndex === index) {
+      return wasOpen || closing !== undefined
+    }
+  }
+  return false
 }
 
 /**
@@ -917,28 +974,33 @@ const renderItems = (items: Item[]): string[] => {
  * @param entry - The notes of an entry, as {@link renderNotes} wrote them and prettier
  *   formatted them.
  *
- * @returns The lines of each code block, in order, without the indentation of the block.
+ * @returns Each code block, in order: its lines without the indentation of the block, and
+ *   which of its empty lines have that indentation and nothing else. prettier writes an empty
+ *   line inside a string or a comment of the code that way, and other empty lines with
+ *   nothing.
  */
-export const readCodeBlocks = (entry: string): string[][] => {
-  const blocks: string[][] = []
+export const readCodeBlocks = (entry: string): FormattedCodeBlock[] => {
+  const blocks: FormattedCodeBlock[] = []
   // The block a line is in: the line that closes it, and how far the block is indented.
-  let open: { closing: string; indentation: number; lines: string[] } | undefined
+  let open: (FormattedCodeBlock & { closing: string; indentation: number }) | undefined
   for (const line of entry.split('\n')) {
-    // A line that opens a block has nothing after its marks but the name of a language: a
-    // line of text that starts with inline code has other backticks.
-    const opening = /^(?<indentation> *)(?<marks>`{3,})[^`]*$/.exec(line)?.groups
+    const opening = REGEX_WRITTEN_CODE_OPENING.exec(line)?.groups
     if (open === undefined) {
       if (opening !== undefined) {
         open = {
           closing: `${opening.indentation}${opening.marks}`,
           indentation: opening.indentation.length,
           lines: [],
+          paddedLines: [],
         }
       }
     } else if (line === open.closing) {
-      blocks.push(open.lines)
+      blocks.push({ lines: open.lines, paddedLines: open.paddedLines })
       open = undefined
     } else {
+      if (line !== '' && line === ' '.repeat(open.indentation)) {
+        open.paddedLines.push(open.lines.length)
+      }
       open.lines.push(line.slice(open.indentation))
     }
   }
@@ -949,12 +1011,12 @@ export const readCodeBlocks = (entry: string): string[][] => {
  * Give the code blocks of release notes other lines: those prettier wrote for them.
  *
  * @param notes - What was read from the notes a release was given.
- * @param blocks - The lines of each of their code blocks, in order.
+ * @param blocks - Each of their code blocks as prettier wrote it, in order.
  *
- * @returns The notes with these lines in their code blocks, or `undefined` when the notes do
- *   not have as many code blocks as were given.
+ * @returns The notes with the code of these blocks, or `undefined` when the notes do not have
+ *   as many code blocks as were given.
  */
-export const withCodeBlocks = (notes: Notes, blocks: string[][]): Notes | undefined => {
+export const withCodeBlocks = (notes: Notes, blocks: FormattedCodeBlock[]): Notes | undefined => {
   let count = 0
   /**
    * Give the code blocks of some items their lines.
@@ -967,7 +1029,8 @@ export const withCodeBlocks = (notes: Notes, blocks: string[][]): Notes | undefi
     items.map((item) => ({
       parts: item.parts.map((part): Part => {
         if (part.kind === 'code') {
-          return { ...part, lines: blocks.at(count++) ?? part.lines }
+          const block = blocks.at(count++)
+          return block === undefined ? part : { ...part, ...block }
         }
         return part.kind === 'list' ? { kind: 'list', items: replaceIn(part.items) } : part
       }),
@@ -997,7 +1060,7 @@ export const renderNotes = (notes: Notes): string =>
               `### ${renderInlines(readInline(section.title), false).replace(/(?<=^|[\t ])#+$/, (marks) => marks.replaceAll('#', String.raw`\#`))}`,
               '',
             ]),
-        ...renderItems(section.items),
+        ...renderItems(section.items, ''),
       ].join('\n')
     )
     .join('\n\n')

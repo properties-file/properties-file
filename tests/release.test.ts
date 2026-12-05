@@ -641,11 +641,99 @@ describe('release notes', () => {
     () => {
       const repository = createRepository()
       // Code in a language prettier knows, in an item and under one of its items, and code
-      // it leaves as it is.
-      const notes =
-        '### Bug Fixes\n\n- One:\n\n  ```js\n  const a = {b:1}\n  ```\n\n  - Two:\n\n    ```json\n    {"a":1,\n      "b": [1,2]}\n    ```\n\n- Three:\n\n  ```properties\n  key   =   value\n  ```\n'
-      const written =
-        '### Bug Fixes\n\n- One:\n\n  ```js\n  const a = { b: 1 };\n  ```\n\n  - Two:\n\n    ```json\n    { "a": 1, "b": [1, 2] }\n    ```\n\n- Three:\n\n  ```properties\n  key   =   value\n  ```\n'
+      // it leaves as it is. A blank line inside a string or a comment of the code is one
+      // prettier writes with the indentation of the block, unlike the other blank lines.
+      const notes = [
+        '### Bug Fixes',
+        '',
+        '- One:',
+        '',
+        '  ```js',
+        '  const a = getProperties(`',
+        '  b=1',
+        '',
+        '  c=2',
+        '  `)',
+        '',
+        '  const d = {e:1}',
+        '  ```',
+        '',
+        '  - Two:',
+        '',
+        '    ```json',
+        '    {"a":1,',
+        '      "b": [1,2]}',
+        '    ```',
+        '',
+        '    ```css',
+        '    /* a',
+        '',
+        '    b */',
+        '    a{color:red}',
+        '    ```',
+        '',
+        '- Three:',
+        '',
+        '  ```properties',
+        '  key   =   value',
+        '',
+        '  other = value',
+        '  ```',
+        '',
+        '- Four:',
+        '',
+        '  ```md',
+        '  * a',
+        '  * b',
+        '  ```',
+        '',
+      ].join('\n')
+      const written = [
+        '### Bug Fixes',
+        '',
+        '- One:',
+        '',
+        '  ```js',
+        '  const a = getProperties(`',
+        '  b=1',
+        '  ',
+        '  c=2',
+        '  `);',
+        '',
+        '  const d = { e: 1 };',
+        '  ```',
+        '',
+        '  - Two:',
+        '',
+        '    ```json',
+        '    { "a": 1, "b": [1, 2] }',
+        '    ```',
+        '',
+        '    ```css',
+        '    /* a',
+        ' '.repeat(4),
+        '    b */',
+        '    a {',
+        '      color: red;',
+        '    }',
+        '    ```',
+        '',
+        '- Three:',
+        '',
+        '  ```properties',
+        '  key   =   value',
+        '',
+        '  other = value',
+        '  ```',
+        '',
+        '- Four:',
+        '',
+        '  ```md',
+        '  - a',
+        '  - b',
+        '  ```',
+        '',
+      ].join('\n')
 
       // The dry run shows the entry as it will be written, with the code as prettier has it.
       expect(releaseIn(repository, 'patch', { isDryRun: true, notes })).toBe('1.2.4')
@@ -694,6 +782,39 @@ describe('release notes', () => {
       }
 
       expect(getState(repository)).toStrictEqual(stateBefore)
+
+      // Code that prettier does not format the same way twice (here, in a language that a
+      // plugin gives one more mark each time) stops the release too, and is said to be code.
+      commitFile(
+        repository,
+        'grow.cjs',
+        [
+          'module.exports = {',
+          "  languages: [{ name: 'grow', parsers: ['grow'] }],",
+          '  parsers: {',
+          "    grow: { parse: (text) => ({ text }), astFormat: 'grow', locStart: () => 0, locEnd: (node) => node.text.length },",
+          '  },',
+          "  printers: { grow: { print: (path) => path.node.text.trim() + '!' } },",
+          '}',
+          '',
+        ].join('\n')
+      )
+      commitFile(repository, '.prettierrc', '{ "plugins": ["./grow.cjs"] }\n')
+      pushMain(repository)
+      const stateBeforeCode = getState(repository)
+
+      for (const isDryRun of [true, false]) {
+        expect(() =>
+          releaseIn(repository, 'patch', {
+            isDryRun,
+            notes: '### Bug Fixes\n\n- One:\n\n  ```grow\n  code\n  ```',
+          })
+        ).toThrow(
+          /^🚨 prettier would not leave the entry of this release as it is written in CHANGELOG\.md \(line \d+ of the file\)\.\n {3}The release writes: {3}code!\n {3}prettier writes: {6}code!!\n {3}That line is in a code block\. The release takes the code of a block as prettier formats it, and here prettier would change that code again\. Leave out the name of the language after the marks that open the block, so that prettier leaves its code alone, or write that code another way, and report it with the line\.$/
+        )
+      }
+
+      expect(getState(repository)).toStrictEqual(stateBeforeCode)
     },
     COMMAND_TIMEOUT
   )

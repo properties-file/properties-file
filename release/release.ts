@@ -23,7 +23,7 @@ import {
   renderChangelogEntry,
   resolveNextVersion,
 } from './changelog'
-import { readCodeBlocks, renderNotes, withCodeBlocks } from './notes-model'
+import { isCodeBlockLine, readCodeBlocks, renderNotes, withCodeBlocks } from './notes-model'
 import { describeNotesProblems, getReleaseLevel, readNotes, readNotesRules } from './notes-rules'
 import { compareWithPublishedPackage, isSamePackage } from './package-diff'
 import {
@@ -107,8 +107,13 @@ const assertChangelogKept = (
       `(line ${String(index + 1)} of the file).\n` +
       `   The release writes: ${lines.at(index) ?? ''}\n` +
       `   prettier writes:    ${formattedLines.at(index) ?? ''}\n` +
-      '   The release writes its entry as prettier does, so this is not expected. Write ' +
-      'that line of the notes more plainly, and report it with the line.'
+      (isCodeBlockLine(lines, index)
+        ? '   That line is in a code block. The release takes the code of a block as prettier ' +
+          'formats it, and here prettier would change that code again. Leave out the name of ' +
+          'the language after the marks that open the block, so that prettier leaves its code ' +
+          'alone, or write that code another way, and report it with the line.'
+        : '   The release writes its entry as prettier does, so this is not expected. Write ' +
+          'that line of the notes more plainly, and report it with the line.')
   )
 }
 
