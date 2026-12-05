@@ -730,15 +730,37 @@ const findContentHazard = (normalizedNotes: string, lines: string[]): string | u
   // block ends: what follows a table is a new block for GitHub (a link definition, a heading)
   // where Markdown alone reads the same paragraph. Without tables, both read the same blocks.
   const tableIndexes = lines.flatMap((line, index) => (isTableLine(line) ? index : []))
-  if (tableIndexes.length > 0) {
-    const tablePlaces = tableIndexes.map((index) => `line ${String(index + 1)}: ${lines[index]}`)
+  /**
+   * Name the lines that make a table, for a message.
+   *
+   * @param isInCode - Whether to name those in a code block, or the others.
+   *
+   * @returns Their numbers and what they say, or an empty string when there is none.
+   */
+  const describeTableLines = (isInCode: boolean): string =>
+    tableIndexes
+      .filter((index) => (codeBlockLines[index] !== 'outside') === isInCode)
+      .map((index) => `line ${String(index + 1)}: ${lines[index]}`)
+      .join('; ')
+  const tablePlaces = describeTableLines(false)
+  if (tablePlaces !== '') {
     hazards.push(
-      `🚨 the release notes have a table (${tablePlaces.join('; ')}): a line that has only hyphens ` +
-        'with bars or colons (such as "| --- |") makes a table of the lines around it, and GitHub ' +
-        'reads what follows a table in its own way, which this release cannot check. Write each ' +
-        'row as an item of the list ("- name: value"). A line that is not part of a table is ' +
-        'refused as well, in a code block too: remove it, or show it in backticks in the text ' +
-        'of an item (`-:`) if it is an example.'
+      `🚨 the release notes have a table (${tablePlaces}): a line that has only hyphens with bars ` +
+        'or colons (such as "| --- |") makes a table of the lines around it, and GitHub reads ' +
+        'what follows a table in its own way, which this release cannot check. Write each row ' +
+        'as an item of the list ("- name: value"). If the line is not part of a table, remove ' +
+        'it, or put what it shows in backticks.'
+    )
+  }
+  // In a code block too: where a block ends is not read in the same way by everything that
+  // reads Markdown, and the line would make a table wherever GitHub does not read it as code.
+  const codeTablePlaces = describeTableLines(true)
+  if (codeTablePlaces !== '') {
+    hazards.push(
+      `🚨 the release notes have, in a code block, a line that makes a table outside of one (${codeTablePlaces}): ` +
+        'a line that has only hyphens with bars or colons is refused wherever it is, since ' +
+        'GitHub reads what follows a table in its own way, which this release cannot check. ' +
+        'Show it in backticks in the text of an item (`-:`), or give another example.'
     )
   }
   const htmlPlaces = lines.flatMap((line, index) =>
@@ -864,16 +886,40 @@ const findContentHazard = (normalizedNotes: string, lines: string[]): string | u
   }
   // Every line of what the parser read as HTML (a block of it has several), with the tag
   // itself when it is only a part of its line.
+  // Each part is looked for in the text that is not code, after the part before it: the same
+  // tag can be in code on a line above, or on several lines, and each one is on its own.
+  let searchStart = { index: 0, column: 0 }
+  /**
+   * Find the line of text that has the next part of what the parser read as HTML.
+   *
+   * @param part - A line of that HTML, without the spaces around it.
+   *
+   * @returns The index of the first line that has it after the part found before, or `-1`.
+   */
+  const findNextTextLine = (part: string): number => {
+    const { index: startIndex, column } = searchStart
+    const index = textLines.findIndex(
+      (line, lineIndex) =>
+        lineIndex >= startIndex && line.includes(part, lineIndex === startIndex ? column : 0)
+    )
+    if (index !== -1) {
+      searchStart = {
+        index,
+        column: textLines[index].indexOf(part, index === startIndex ? column : 0) + part.length,
+      }
+    }
+    return index
+  }
   const parsedHtml = tokens.html.flatMap((token) =>
     token.raw
       .split('\n')
-      .filter((line) => line.trim() !== '')
+      .map((line) => line.trim())
+      .filter((part) => part !== '')
       .map((part) => {
-        const place = describePlace(lines, part)
-        return {
-          place,
-          tag: place.replace(/^line \d+: /, '').trim() === part.trim() ? undefined : part.trim(),
-        }
+        const index = findNextTextLine(part)
+        const place =
+          index === -1 ? describePlace(lines, part) : `line ${String(index + 1)}: ${lines[index]}`
+        return { place, tag: place.replace(/^line \d+: /, '').trim() === part ? undefined : part }
       })
   )
   // Every line once, with each tag it has, so that one run says all there is to take out: a

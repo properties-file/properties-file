@@ -2275,11 +2275,13 @@ describe('what release notes can do to the changelog', () => {
         `- x\n\n  \`\`\`\n  code\n${String.fromCodePoint(0xa0)}\n  more\n  \`\`\``
       )
     ).toThrow('with a line that is indented less than it (line 5: ')
-    expect(() =>
-      normalizeReleaseNotes(
-        `- x\n\n${String.fromCodePoint(0xa0)}~~~\n<pre>\n${String.fromCodePoint(0xa0)}~~~`
-      )
-    ).toThrow(/the release notes have HTML \([^)]*line 4: <pre>\)/)
+    expect(
+      () =>
+        normalizeReleaseNotes(
+          `- x\n\n${String.fromCodePoint(0xa0)}~~~\n<pre>\n${String.fromCodePoint(0xa0)}~~~`
+        )
+      // The block of HTML goes on to the end: its second line is named too, as the line it is.
+    ).toThrow(/the release notes have HTML \(line 4: <pre>; line 5: [^)]*~~~\)/)
 
     // HTML that is code, and a link between angle brackets.
     const notes =
@@ -2639,6 +2641,31 @@ describe('what release notes can do to the changelog', () => {
     expect(normalizeReleaseNotes('- item\tone')).toBe('- item\tone')
   })
 
+  it('names the lines that have HTML, not those that have the same words', () => {
+    for (const [notes, places] of [
+      // The same tag in backticks on a line above.
+      ['- Use `<br>` for breaks.\n- Fix <br> handling.', 'line 2: - Fix <br> handling., at "<br>"'],
+      // The same line twice.
+      [
+        '- Fix <br> here.\n- Fix <br> here.',
+        'line 1: - Fix <br> here., at "<br>"; line 2: - Fix <br> here., at "<br>"',
+      ],
+      // What a block of HTML holds, in words that an item above has too.
+      [
+        '- Fixed parsing.\n\n  <details>\n  Fixed\n  </details>',
+        'line 3:   <details>; line 4:   Fixed; line 5:   </details>',
+      ],
+      [
+        '- An x.\n- Fix <!--\n  x\n  --> y.',
+        'line 2: - Fix <!--, at "<!--"; line 3:   x; line 4:   --> y., at "-->"',
+      ],
+    ]) {
+      expect(() => normalizeReleaseNotes(notes)).toThrow(
+        `🚨 the release notes have HTML (${places}): `
+      )
+    }
+  })
+
   it('names a line that has several tags once, with each of them', () => {
     expect(() =>
       normalizeReleaseNotes('- Accepts a Promise<Buffer> and returns a Promise<Properties>.')
@@ -2662,7 +2689,7 @@ describe('what release notes can do to the changelog', () => {
       '   -- | --',
     ]) {
       expect(() => normalizeReleaseNotes(`- Sizes:\n\n  | a | b |\n  ${row}\n  | 1 | 2 |`)).toThrow(
-        `🚨 the release notes have a table (line 4:   ${row}): a line that has only hyphens with bars or colons (such as "| --- |") makes a table of the lines around it, and GitHub reads what follows a table in its own way, which this release cannot check. Write each row as an item of the list ("- name: value"). A line that is not part of a table is refused as well, in a code block too: remove it, or show it in backticks in the text of an item (\`-:\`) if it is an example.`
+        `🚨 the release notes have a table (line 4:   ${row}): a line that has only hyphens with bars or colons (such as "| --- |") makes a table of the lines around it, and GitHub reads what follows a table in its own way, which this release cannot check. Write each row as an item of the list ("- name: value"). If the line is not part of a table, remove it, or put what it shows in backticks.`
       )
     }
     // In a quote and under any item, and every such line is named.
@@ -2671,7 +2698,15 @@ describe('what release notes can do to the changelog', () => {
     ).toThrow('a table (line 2:   > -- | --; line 5:    :- | -:; line 8:   > - |): ')
     // In a code block too: what a block is does not decide whether the line is refused.
     expect(() => normalizeReleaseNotes('- One:\n\n  ```md\n  | a |\n  | - |\n  ```')).toThrow(
-      'a table (line 5:   | - |): a line that has only hyphens with bars or colons (such as "| --- |") makes a table of the lines around it, and GitHub reads what follows a table in its own way, which this release cannot check. Write each row as an item of the list ("- name: value"). A line that is not part of a table is refused as well, in a code block too: remove it, or show it in backticks in the text of an item (`-:`) if it is an example.'
+      '🚨 the release notes have, in a code block, a line that makes a table outside of one (line 5:   | - |): a line that has only hyphens with bars or colons is refused wherever it is, since GitHub reads what follows a table in its own way, which this release cannot check. Show it in backticks in the text of an item (`-:`), or give another example.'
+    )
+    // Both in the same notes: each is told what it is.
+    expect(() =>
+      normalizeReleaseNotes(
+        '- Sizes:\n\n  | a |\n  | - |\n\n- One:\n\n  ```properties\n  -:\n  ```'
+      )
+    ).toThrow(
+      /^🚨 the release notes have a table \(line 4: {3}\| - \|\): .+\n\n🚨 the release notes have, in a code block, a line that makes a table outside of one \(line 9: {3}-:\): /
     )
     // A bar, a hyphen or a colon in a line that has something else makes no table.
     for (const notes of [
