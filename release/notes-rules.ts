@@ -53,7 +53,7 @@ const REGEX_HEADING = /^(?<indentation> {0,3})(?<marker>#{1,6})(?:\s+(?<title>\S
 const REGEX_HEADING_WITHOUT_SPACE = /^#{1,6}[A-Z]/i
 
 /** Matches the closing marker a heading can end with (`### Title ###`). */
-const REGEX_HEADING_CLOSING = /\s+#+\s*$/
+const REGEX_HEADING_CLOSING = /[\t ]+#+[\t ]*$/
 
 /**
  * Matches a line that makes a heading of the line above it, or draws a rule: the marks of a
@@ -913,8 +913,8 @@ export const readNotes = (
           lineNumber,
           line,
           'This line is indented much more than the text of its item. If it is code, put it ' +
-            'in a code block (a line of ``` before and after it). If it is text, indent it ' +
-            'like the text of the item.'
+            'in a code block: a line of ``` before it and one after it, the three of them ' +
+            'indented like the text of the item. If it is text, indent it like that text.'
         )
       } else if (openText?.item === holder) {
         addNotices(lineNumber, line, content)
@@ -1068,7 +1068,7 @@ export const readNotes = (
       addFormProblem(
         lineNumber,
         line,
-        `This line reads as a heading, inside an item. ${allowedHeadings}, at the beginning of their line: write this line as text, without its "#" marks, or remove it.`
+        `This line reads as a heading, inside an item. ${allowedHeadings}, at the beginning of their line. If it is the rest of a sentence, break the line at another word: a line of text does not start with "#". Otherwise remove it.`
       )
       continue
     }

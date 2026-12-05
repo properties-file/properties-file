@@ -352,6 +352,11 @@ describe('release notes', () => {
         '(www.b.co/x_y), **www.c.co** and xwww.e.co/<b>',
         String.raw`([www.b.co/x_y](https://www.b.co/x_y)), **[www.c.co](https://www.c.co)** and xwww.e.co/\<b>`,
       ],
+      // An address that starts with "www." keeps the brackets that go by pairs, like others.
+      [
+        'See www.example.com/wiki/Example_(word) (and www.example.com/a).',
+        'See [www.example.com/wiki/Example\\_(word)](<https://www.example.com/wiki/Example_(word)>) (and [www.example.com/a](https://www.example.com/a)).',
+      ],
       // An exclamation mark before the link the release writes would make an image of it.
       [
         'Wow!www.example.com is fixed.',
@@ -406,6 +411,13 @@ describe('release notes', () => {
     )
 
     expect(problems).toStrictEqual([])
+    // Asterisks with a space inside them are not italics for Markdown either.
+    expect(
+      readNotes('- It matches src/*.ts and *.properties files only.', undefined, {
+        version: '1.2.4',
+        level: undefined,
+      }).notices
+    ).toStrictEqual([])
     expect(
       readNotes(
         String.raw`- Keys such as \_\_proto\_\_ and \*.example.com are kept, with code such as [the ` +
@@ -417,7 +429,7 @@ describe('release notes', () => {
       ).notices.map((notice) => `${String(notice.lineNumber)}: ${notice.message}`)
     ).toStrictEqual([
       '1: a link by reference ([the … one][ref]): it will show as text. Write a link [text](https://…), and code in backticks',
-      String.raw`1: a backslash (\_): it will show, since nothing needs one. Put it in backticks if it is code`,
+      String.raw`1: a backslash (\_): it will show, since nothing needs one`,
       '2: an item under the one above ("- " at the start of a line that follows text): if it is the rest of a sentence, break the line at another word',
     ])
     expect(
@@ -436,7 +448,7 @@ describe('release notes', () => {
       notices.map((notice) => `${String(notice.lineNumber)}: ${notice.message}`)
     ).toStrictEqual([
       '3: italics (*only*): the notes have none, and the marks will show',
-      String.raw`3: a backslash (\:): it will show, since nothing needs one. Put it in backticks if it is code`,
+      String.raw`3: a backslash (\:): it will show, since nothing needs one`,
       '4: an HTML tag (<br>): it will show, as text',
       '4: a quote (">"): the notes have none, and the mark will show',
       '4: a footnote ([^1]): the notes have none, and it will show as text',
@@ -507,7 +519,7 @@ describe('release notes', () => {
         level: undefined,
       }).map((found) => `${String(found.lineNumber)}: ${found.message}`)
     ).toStrictEqual([
-      '3: This line is indented much more than the text of its item. If it is code, put it in a code block (a line of ``` before and after it). If it is text, indent it like the text of the item.',
+      '3: This line is indented much more than the text of its item. If it is code, put it in a code block: a line of ``` before it and one after it, the three of them indented like the text of the item. If it is text, indent it like that text.',
     ])
     // A line that only has spaces of another kind is a blank line.
     expect(writeNotes(`- a\n  ${nonBreakingSpace}\n  b`)).toBe('- a\n\n  b')
@@ -2402,11 +2414,11 @@ describe('release notes rules', () => {
       `1: A heading needs a space after its "#" marks. ${ALLOWED_HEADINGS}.${HEADING_HINT}`,
     ])
     expect(problemsOf('### Bug Fixes\n\n- One.\n  # Two')).toStrictEqual([
-      `4: This line reads as a heading, inside an item. ${ALLOWED_HEADINGS}, at the beginning of their line: write this line as text, without its "#" marks, or remove it.`,
+      `4: This line reads as a heading, inside an item. ${ALLOWED_HEADINGS}, at the beginning of their line. If it is the rest of a sentence, break the line at another word: a line of text does not start with "#". Otherwise remove it.`,
     ])
     // The item goes on after such a line: nothing else is said.
     expect(problemsOf('### Bug Fixes\n\n- One.\n  #### Details\n  More.')).toStrictEqual([
-      `4: This line reads as a heading, inside an item. ${ALLOWED_HEADINGS}, at the beginning of their line: write this line as text, without its "#" marks, or remove it.`,
+      `4: This line reads as a heading, inside an item. ${ALLOWED_HEADINGS}, at the beginning of their line. If it is the rest of a sentence, break the line at another word: a line of text does not start with "#". Otherwise remove it.`,
     ])
     // A title with a line under it is not a heading: it is text that is in no section.
     expect(problemsOf('Bug Fixes\n---------\n\n- One.\n\nOther\n=====\n\n- Two.')).toStrictEqual([

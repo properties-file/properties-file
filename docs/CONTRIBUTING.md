@@ -191,8 +191,7 @@ Three things about the command are there to prevent mistakes:
     so a backslash after it would escape nothing. Every other character is text, and is shown
     as it is typed: `Promise<string>`, `__proto__`, `a | b` or `[1]` outside backticks are
     written with the backslashes that make Markdown show them (`Promise\<string>`). A
-    backslash is text too: nothing of the notes needs escaping. A link has a full address
-    (`https://…`), which leads to the same place from the changelog and from the release;
+    backslash is text too: nothing of the notes needs escaping. A link has a full address (`https://…` or `http://…`), which leads to the same place from the changelog and from the release;
   - code is written as it is, between marks that nothing in it can close;
   - a line that is none of these (text outside an item, another list marker, a table, a rule,
     a code block under no item) stops the command, in a dry run too, with the line and what
@@ -214,8 +213,10 @@ Three things about the command are there to prevent mistakes:
   mean. What the model cannot decide is what
   GitHub does after it has rendered the page: it shows `:name:` as an emoji when it knows the
   name, and makes links of `@names` and of numbers such as `#12` (which the rules below
-  refuse) and of e-mail addresses. The text stays as it was
-  typed; what should not become a link or an emoji goes in backticks.
+  refuse) and of e-mail addresses. On the page of a release, it also shortens the address of
+  one of its own issues, pull requests or commits to a reference (`owner/repo#12`), which
+  the rules below refuse as well. Apart from that the text stays as it was typed; what
+  should not become a link or an emoji goes in backticks.
 
   prettier formats `CHANGELOG.md` before it is committed, and has to leave it as the release
   writes it: the command checks that, in a dry run too, and stops with the first line that

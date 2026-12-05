@@ -133,7 +133,7 @@ const REGEX_BRACKETED_ADDRESS = /<(?<url>(?:https?|ftp):\/\/[^\s<>]*)>/iy
  * Matches what starts with "www.", at a given place: GitHub makes a link of it in the same
  * way as of an address (see {@link REGEX_ADDRESS}).
  */
-const REGEX_WWW_ADDRESS = /www\.[^\s<>()[\]`\\]*/iy
+const REGEX_WWW_ADDRESS = /www\.[^\s<>[\]`\\]*/iy
 
 /** Matches what ends a sentence or a clause after an address, and is not part of it. */
 const REGEX_ADDRESS_ENDING = /[!"'*,.:;?_~]+$/
@@ -259,6 +259,22 @@ const cleanInlineCode = (code: string): string => {
 }
 
 /**
+ * Take off an address what follows it in a sentence and is not part of it.
+ *
+ * @param address - An address, with everything up to the next space.
+ *
+ * @returns The address without the punctuation it ends with, and without a bracket that
+ *   closes none of its own.
+ */
+const trimAddress = (address: string): string => {
+  let trimmed = address.replace(REGEX_ADDRESS_ENDING, '')
+  while (trimmed.endsWith(')') && trimmed.split('(').length < trimmed.split(')').length) {
+    trimmed = trimmed.slice(0, -1).replace(REGEX_ADDRESS_ENDING, '')
+  }
+  return trimmed
+}
+
+/**
  * Read an address written as it is, when there is one at a place.
  *
  * @param text - The text of an item, or of a part of one.
@@ -275,10 +291,8 @@ const readAddress = (text: string, index: number): { url: string; length: number
     return { url: bracketed.groups.url, length: bracketed[0].length }
   }
   REGEX_ADDRESS.lastIndex = index
-  let url = REGEX_ADDRESS.exec(text)?.[0].replace(REGEX_ADDRESS_ENDING, '')
-  while (url?.endsWith(')') === true && url.split('(').length < url.split(')').length) {
-    url = url.slice(0, -1).replace(REGEX_ADDRESS_ENDING, '')
-  }
+  const found = REGEX_ADDRESS.exec(text)?.[0]
+  const url = found === undefined ? undefined : trimAddress(found)
   return url === undefined ? undefined : { url, length: url.length }
 }
 
@@ -297,7 +311,7 @@ const readWwwAddress = (text: string, index: number): string | undefined => {
   }
   REGEX_WWW_ADDRESS.lastIndex = index
   const found = REGEX_WWW_ADDRESS.exec(text)?.[0]
-  const address = found?.replace(REGEX_ADDRESS_ENDING, '')
+  const address = found === undefined ? undefined : trimAddress(found)
   // "www." itself is kept whole: its dot is not what follows an address.
   return address === undefined || address.length >= 4 ? address : found?.slice(0, 4)
 }
@@ -456,7 +470,7 @@ const LOOKALIKES: { pattern: RegExp; describe: (found: string) => string }[] = [
   },
   {
     pattern:
-      /(?<![\p{L}\p{N}*\\])\*[^\s*][^*]*\*(?![\p{L}\p{N}*])|(?<![\p{L}\p{N}_\\])_[^\s_][^_]*_(?![\p{L}\p{N}_])/u,
+      /(?<![\p{L}\p{N}*\\])\*[^\s*](?:[^*]*[^\s*])?\*(?![\p{L}\p{N}*])|(?<![\p{L}\p{N}_\\])_[^\s_](?:[^_]*[^\s_])?_(?![\p{L}\p{N}_])/u,
     describe: (found) => `italics (${found}): the notes have none, and the marks will show`,
   },
   {
@@ -515,8 +529,7 @@ const LOOKALIKES: { pattern: RegExp; describe: (found: string) => string }[] = [
   },
   {
     pattern: /\\[!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~]/,
-    describe: (found) =>
-      `a backslash (${found}): it will show, since nothing needs one. Put it in backticks if it is code`,
+    describe: (found) => `a backslash (${found}): it will show, since nothing needs one`,
   },
 ]
 
