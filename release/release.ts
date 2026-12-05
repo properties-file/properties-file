@@ -18,6 +18,7 @@ import { isNormalizedError, noThrow } from '../utilities/no-throw'
 import {
   cleanReleaseNotes,
   extractReleaseNotes,
+  findVersionHeadings,
   getRepositoryUrl,
   insertChangelogEntry,
   renderChangelogEntry,
@@ -102,12 +103,10 @@ const assertChangelogKept = (
   const differingIndex = lines.findIndex((line, lineIndex) => line !== formattedLines.at(lineIndex))
   // Without a line that differs, prettier writes more lines than the release does.
   const index = differingIndex === -1 ? lines.length : differingIndex
-  // The entry of the release is the first of the file. What is before its heading is not
-  // what the release wrote, and could hold marks that look like the start of a code block.
-  const entryIndex = Math.max(
-    0,
-    lines.findIndex((line) => line.startsWith('## ['))
-  )
+  // The entry of the release is the first of the file: its heading is the first one of a
+  // version. What is before it is not what the release wrote, and could hold marks that look
+  // like the start of a code block.
+  const [entryIndex = 0] = findVersionHeadings(lines)
   throw new Error(
     '🚨 prettier would not leave the entry of this release as it is written in CHANGELOG.md ' +
       `(line ${String(index + 1)} of the file).\n` +

@@ -163,7 +163,7 @@ export const renderChangelogEntry = (input: ChangelogEntryInput): string => {
  *
  * @returns The index of each version entry heading, in file order.
  */
-const findVersionHeadings = (lines: string[]): number[] =>
+export const findVersionHeadings = (lines: string[]): number[] =>
   lines.flatMap((line, index) => (REGEX_VERSION_HEADING.test(line) ? index : []))
 
 /**

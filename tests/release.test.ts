@@ -765,12 +765,13 @@ describe('release notes', () => {
       // A configuration that makes prettier write the text of the entry in another way than
       // the release does (here, lines of another length) stops the release, dry run or not:
       // what would be committed is not what was written. The changelog starts with text of
-      // its own, which has what looks like the start of a code block and is none: the line
-      // of the entry is still said to be text.
+      // its own, under a heading that is not the one of a version, which has what looks like
+      // the start of a code block and is none: the line of the entry is still said to be
+      // text.
       commitFile(
         repository,
         'CHANGELOG.md',
-        INITIAL_CHANGELOG.replace('\n', '\n\nAn example:\n\n    ```sh\n')
+        INITIAL_CHANGELOG.replace('\n', '\n\n## [Unreleased]\n\nAn example:\n\n    ```sh\n')
       )
       commitFile(repository, '.prettierrc', '{ "proseWrap": "always", "printWidth": 40 }\n')
       pushMain(repository)
