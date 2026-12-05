@@ -219,11 +219,14 @@ Three things about the command are there to prevent mistakes:
   the rules below refuse as well. Apart from that the text stays as it was typed; what
   should not become a link or an emoji goes in backticks.
 
-  prettier formats `CHANGELOG.md` before it is committed, and has to leave it as the release
-  writes it: the command checks that, in a dry run too, and stops with the first line that
-  differs. This needs a `CHANGELOG.md` that prettier leaves as it is (the command says what
-  to run when it is not), and a prettier that does not format the code the changelog shows:
-  `.prettierrc.yaml` turns that off for this file (`embeddedLanguageFormatting`).
+  prettier formats `CHANGELOG.md` before it is committed, like every other file, and what
+  is committed is what prettier wrote. In a code block whose language it knows (`js`, `ts`,
+  `json`…), it formats the code like the code of the repository: the release takes the code
+  as prettier writes it, and the dry run shows it so. For everything else the release writes
+  the entry as prettier does, and checks, in a dry run too, that prettier has nothing left
+  to change: if it had, what is committed would not be what was written, and the command
+  stops with the first line that differs. This needs a `CHANGELOG.md` that prettier leaves
+  as it is (the command says what to run when it is not).
 
 - **The rules of the repository are checked**, in a dry run too: those of
   [`release.config.json`](../release.config.json).

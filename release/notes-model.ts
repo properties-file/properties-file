@@ -911,6 +911,75 @@ const renderItems = (items: Item[]): string[] => {
 }
 
 /**
+ * Read the code blocks of an entry this module wrote, after prettier formatted it: prettier
+ * formats the code of a block whose language it knows, like the code of the repository.
+ *
+ * @param entry - The notes of an entry, as {@link renderNotes} wrote them and prettier
+ *   formatted them.
+ *
+ * @returns The lines of each code block, in order, without the indentation of the block.
+ */
+export const readCodeBlocks = (entry: string): string[][] => {
+  const blocks: string[][] = []
+  // The block a line is in: the line that closes it, and how far the block is indented.
+  let open: { closing: string; indentation: number; lines: string[] } | undefined
+  for (const line of entry.split('\n')) {
+    // A line that opens a block has nothing after its marks but the name of a language: a
+    // line of text that starts with inline code has other backticks.
+    const opening = /^(?<indentation> *)(?<marks>`{3,})[^`]*$/.exec(line)?.groups
+    if (open === undefined) {
+      if (opening !== undefined) {
+        open = {
+          closing: `${opening.indentation}${opening.marks}`,
+          indentation: opening.indentation.length,
+          lines: [],
+        }
+      }
+    } else if (line === open.closing) {
+      blocks.push(open.lines)
+      open = undefined
+    } else {
+      open.lines.push(line.slice(open.indentation))
+    }
+  }
+  return blocks
+}
+
+/**
+ * Give the code blocks of release notes other lines: those prettier wrote for them.
+ *
+ * @param notes - What was read from the notes a release was given.
+ * @param blocks - The lines of each of their code blocks, in order.
+ *
+ * @returns The notes with these lines in their code blocks, or `undefined` when the notes do
+ *   not have as many code blocks as were given.
+ */
+export const withCodeBlocks = (notes: Notes, blocks: string[][]): Notes | undefined => {
+  let count = 0
+  /**
+   * Give the code blocks of some items their lines.
+   *
+   * @param items - Items of the notes, at any depth.
+   *
+   * @returns The items, with the lines of the next code blocks.
+   */
+  const replaceIn = (items: Item[]): Item[] =>
+    items.map((item) => ({
+      parts: item.parts.map((part): Part => {
+        if (part.kind === 'code') {
+          return { ...part, lines: blocks.at(count++) ?? part.lines }
+        }
+        return part.kind === 'list' ? { kind: 'list', items: replaceIn(part.items) } : part
+      }),
+    }))
+  const sections = notes.sections.map((section) => ({
+    title: section.title,
+    items: replaceIn(section.items),
+  }))
+  return count === blocks.length ? { sections } : undefined
+}
+
+/**
  * Write release notes as the Markdown of a changelog entry.
  *
  * @param notes - What was read from the notes a release was given.

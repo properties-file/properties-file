@@ -17,12 +17,13 @@ import { isNormalizedError, noThrow } from '../utilities/no-throw'
 
 import {
   cleanReleaseNotes,
+  extractReleaseNotes,
   getRepositoryUrl,
   insertChangelogEntry,
   renderChangelogEntry,
   resolveNextVersion,
 } from './changelog'
-import { renderNotes } from './notes-model'
+import { readCodeBlocks, renderNotes, withCodeBlocks } from './notes-model'
 import { describeNotesProblems, getReleaseLevel, readNotes, readNotesRules } from './notes-rules'
 import { compareWithPublishedPackage, isSamePackage } from './package-diff'
 import {
@@ -34,6 +35,7 @@ import {
   runCommand,
 } from './workspace'
 
+import type { Notes } from './notes-model'
 import type { Environment, Workspace } from './workspace'
 
 /** The only branch releases are made from. */
@@ -105,9 +107,8 @@ const assertChangelogKept = (
       `(line ${String(index + 1)} of the file).\n` +
       `   The release writes: ${lines.at(index) ?? ''}\n` +
       `   prettier writes:    ${formattedLines.at(index) ?? ''}\n` +
-      '   If the line is in a code block, prettier is formatting the code of the changelog: ' +
-      'turn that off for CHANGELOG.md in its configuration ("embeddedLanguageFormatting": ' +
-      '"off"). Otherwise, write that line of the notes more plainly.'
+      '   The release writes its entry as prettier does, so this is not expected. Write ' +
+      'that line of the notes more plainly, and report it with the line.'
   )
 }
 
@@ -442,19 +443,27 @@ export const release = (options: ReleaseOptions): string => {
     )
   }
 
-  // The entry is written from the model, not copied from the notes: it has the sections, the
-  // items and the code blocks that were read, and every other character as text.
-  const entry = renderChangelogEntry({
-    version,
-    previousVersion: currentVersion,
-    date: options.date.toISOString().slice(0, 10),
-    repositoryUrl,
-    notes: renderNotes(notesReading.notes),
-  })
+  /**
+   * Write the entry of the release from its notes.
+   *
+   * @param notes - The notes, as they were read.
+   *
+   * @returns The entry: it has the sections, the items and the code blocks of the notes, and
+   *   every other character as text. Nothing of it is copied from what was given.
+   */
+  const renderEntry = (notes: Notes): string =>
+    renderChangelogEntry({
+      version,
+      previousVersion: currentVersion,
+      date: options.date.toISOString().slice(0, 10),
+      repositoryUrl,
+      notes: renderNotes(notes),
+    })
   const changelogPath = path.join(directoryPath, 'CHANGELOG.md')
   const previousChangelog = readFileSync(changelogPath, 'utf8')
+  let entry = renderEntry(notesReading.notes)
   // Computed before anything is changed: this fails if the version already has an entry.
-  const changelog = insertChangelogEntry(previousChangelog, version, entry)
+  let changelog = insertChangelogEntry(previousChangelog, version, entry)
   /**
    * Format a changelog as prettier would, without writing it.
    *
@@ -484,10 +493,25 @@ export const release = (options: ReleaseOptions): string => {
     }
     return formatted.output
   }
-  // In a dry run too: prettier formats the file before it is committed, and has to leave
-  // it as the release writes it. That is all there is to check: nothing in the entry is
-  // read by prettier, or by GitHub, in another way than it was written.
-  assertChangelogKept(changelog, formatChangelog(changelog), () =>
+  // In a dry run too: prettier formats the file before it is committed. It formats the code
+  // of the blocks whose language it knows, like the code of the repository: that code is
+  // taken as prettier writes it, and the entry is written again with it.
+  let formattedChangelog = formatChangelog(changelog)
+  if (!isSameContent(changelog, formattedChangelog)) {
+    const formattedEntry = noThrow(() => extractReleaseNotes(formattedChangelog, version))
+    const formattedNotes = isNormalizedError(formattedEntry)
+      ? undefined
+      : withCodeBlocks(notesReading.notes, readCodeBlocks(formattedEntry))
+    if (formattedNotes !== undefined) {
+      entry = renderEntry(formattedNotes)
+      changelog = insertChangelogEntry(previousChangelog, version, entry)
+      formattedChangelog = formatChangelog(changelog)
+    }
+  }
+  // Prettier then has to leave the file as the release writes it. That is all there is to
+  // check: nothing in the entry is read by prettier, or by GitHub, in another way than it
+  // was written.
+  assertChangelogKept(changelog, formattedChangelog, () =>
     isSameContent(previousChangelog, formatChangelog(previousChangelog))
   )
 

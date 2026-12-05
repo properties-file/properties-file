@@ -89,8 +89,10 @@ Format:
   continues that one (indented like it) or comes after a blank line.
 - A code block goes under its item, between two lines of marks (` ``` `), the first one
   with the name of the language or nothing. Each line of the code is indented at least as
-  much as the line that opens the block. The code is written as it is. Code that is only
-  indented, without the lines of marks, is refused.
+  much as the line that opens the block. The code is written as it is, except that prettier
+  formats it like the code of the repository when the block names a language it knows (`js`,
+  `ts`, `json`…): the preview shows the result. Code that is only indented, without the
+  lines of marks, is refused.
 - No item left empty, as a placeholder (such as `- …`, `- TODO`, `- TBD`, `- None`,
   `- N/A`) or copied from the example the command shows: a section with nothing to say is
   left out.

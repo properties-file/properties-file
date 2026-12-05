@@ -637,24 +637,34 @@ describe('release notes', () => {
   )
 
   it(
+    'have their code formatted by prettier, like the code of the repository',
+    () => {
+      const repository = createRepository()
+      // Code in a language prettier knows, in an item and under one of its items, and code
+      // it leaves as it is.
+      const notes =
+        '### Bug Fixes\n\n- One:\n\n  ```js\n  const a = {b:1}\n  ```\n\n  - Two:\n\n    ```json\n    {"a":1,\n      "b": [1,2]}\n    ```\n\n- Three:\n\n  ```properties\n  key   =   value\n  ```\n'
+      const written =
+        '### Bug Fixes\n\n- One:\n\n  ```js\n  const a = { b: 1 };\n  ```\n\n  - Two:\n\n    ```json\n    { "a": 1, "b": [1, 2] }\n    ```\n\n- Three:\n\n  ```properties\n  key   =   value\n  ```\n'
+
+      // The dry run shows the entry as it will be written, with the code as prettier has it.
+      expect(releaseIn(repository, 'patch', { isDryRun: true, notes })).toBe('1.2.4')
+
+      const output = repository.logs.join('\n')
+
+      expect(output).toContain(`would add to CHANGELOG.md:\n\n${ENTRY_HEADING}\n\n${written}`)
+      expect(releaseIn(repository, 'patch', { notes })).toBe('1.2.4')
+      expect(readFileSync(path.join(repository.workPath, 'CHANGELOG.md'), 'utf8')).toContain(
+        `${ENTRY_HEADING}\n\n${written}\n`
+      )
+    },
+    COMMAND_TIMEOUT
+  )
+
+  it(
     'are refused when prettier would not leave the changelog as the release writes it',
     () => {
       const repository = createRepository()
-      const stateBefore = getState(repository)
-
-      // Without a configuration that says otherwise, prettier formats the code of a block.
-      for (const isDryRun of [true, false]) {
-        expect(() =>
-          releaseIn(repository, 'patch', {
-            isDryRun,
-            notes: '### Bug Fixes\n\n- One:\n\n  ```js\n  const a = {b:1}\n  ```',
-          })
-        ).toThrow(
-          /^🚨 prettier would not leave the entry of this release as it is written in CHANGELOG\.md \(line \d+ of the file\)\.\n {3}The release writes: {3}const a = \{b:1\}\n {3}prettier writes: {6}const a = \{ b: 1 \};\n {3}If the line is in a code block, prettier is formatting the code of the changelog: turn that off for CHANGELOG\.md in its configuration \("embeddedLanguageFormatting": "off"\)\. Otherwise, write that line of the notes more plainly\.$/
-        )
-      }
-
-      expect(getState(repository)).toStrictEqual(stateBefore)
 
       // A changelog that prettier would change by itself says so, whatever the notes are.
       commitFile(repository, 'CHANGELOG.md', `${INITIAL_CHANGELOG}\n* Old.\n`)
@@ -663,6 +673,27 @@ describe('release notes', () => {
       expect(() => releaseIn(repository, 'patch', { isDryRun: true })).toThrow(
         '🚨 CHANGELOG.md is not formatted with prettier, so the release cannot tell what prettier would change in its entry. Run `npx prettier --write CHANGELOG.md`, commit the result, then release.'
       )
+
+      // A configuration that makes prettier write the text of the entry in another way than
+      // the release does (here, lines of another length) stops the release, dry run or not:
+      // what would be committed is not what was written.
+      commitFile(repository, 'CHANGELOG.md', INITIAL_CHANGELOG)
+      commitFile(repository, '.prettierrc', '{ "proseWrap": "always", "printWidth": 40 }\n')
+      pushMain(repository)
+      const stateBefore = getState(repository)
+
+      for (const isDryRun of [true, false]) {
+        expect(() =>
+          releaseIn(repository, 'patch', {
+            isDryRun,
+            notes: '### Bug Fixes\n\n- A line of the notes that is longer than forty characters.',
+          })
+        ).toThrow(
+          /^🚨 prettier would not leave the entry of this release as it is written in CHANGELOG\.md \(line \d+ of the file\)\.\n {3}The release writes: - A line of the notes that is longer than forty characters\.\n {3}prettier writes: {4}- A line of the notes that is longer\n {3}The release writes its entry as prettier does, so this is not expected\. Write that line of the notes more plainly, and report it with the line\.$/
+        )
+      }
+
+      expect(getState(repository)).toStrictEqual(stateBefore)
     },
     COMMAND_TIMEOUT
   )
