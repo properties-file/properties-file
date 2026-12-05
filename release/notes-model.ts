@@ -91,32 +91,38 @@ export type Notes = {
   sections: Section[]
 }
 
-/** Matches a character Markdown lets a backslash escape: ASCII punctuation. */
-const REGEX_ASCII_PUNCTUATION = /[!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~]/
-
 /** Matches a character that is punctuation for Markdown, in any script. */
 const REGEX_PUNCTUATION = /[\p{P}\p{S}]/u
+
+/**
+ * Matches a character every reader of Markdown takes for punctuation: the ASCII ones, and
+ * what Unicode calls punctuation. They do not agree on its symbols ("©", "→").
+ */
+const REGEX_SURE_PUNCTUATION = /[$+<=>^`|~\p{P}]/u
 
 /** Matches a character of a word, in any script. */
 const REGEX_WORD_CHARACTER = /[\p{L}\p{N}]/u
 
-/** Matches a space of any kind. */
+/** Matches a space of any kind: what any reader of Markdown could take for one. */
 const REGEX_SPACE = /\s/u
+
+/** Matches what every reader of Markdown takes for a space. */
+const REGEX_MARKDOWN_SPACE = /[\t\n\f\r\p{Zs}]/u
 
 /**
  * Matches where a link leads, at a given place: an address without what would end it or
  * need escaping (spaces, brackets of any kind, backslashes), then the bracket that closes it.
  */
-const REGEX_LINK_ADDRESS = /\((?<url>[^\s<>()[\]\\]+)\)/y
+const REGEX_LINK_ADDRESS = /\((?<url>https?:\/\/[^\s<>()[\]\\]+)\)/iy
 
 /**
  * Matches an address written as it is, at a given place. GitHub makes a link of one, and
  * takes it from the text before anything is escaped in it: it is written as a link.
  */
-const REGEX_ADDRESS = /(?:https?|ftp):\/\/[^\s<>[\]`]+/y
+const REGEX_ADDRESS = /https?:\/\/[^\s<>[\]`]+/iy
 
 /** Matches an address between angle brackets, at a given place: how one is written. */
-const REGEX_BRACKETED_ADDRESS = /<(?<url>(?:https?|ftp):\/\/[^\s<>]+)>/y
+const REGEX_BRACKETED_ADDRESS = /<(?<url>https?:\/\/[^\s<>]+)>/iy
 
 /** Matches what ends a sentence or a clause after an address, and is not part of it. */
 const REGEX_ADDRESS_ENDING = /[!"'*,.:;?_~]+$/
@@ -141,58 +147,65 @@ type InlineReading = {
 }
 
 /**
- * Check whether a character is one of a kind, when there is one.
+ * Check whether a character is one of a word, when there is one.
  *
  * @param character - The character, or `undefined` before the start or after the end.
- * @param kind - The expression that matches the kind.
  *
- * @returns `true` if there is a character and it is of that kind.
+ * @returns `true` if there is a character and it is a letter or a digit, in any script.
  */
-const isOfKind = (character: string | undefined, kind: RegExp): boolean =>
-  character !== undefined && kind.test(character)
+const isWordCharacter = (character: string | undefined): boolean =>
+  character !== undefined && REGEX_WORD_CHARACTER.test(character)
 
 /**
- * Check whether the two asterisks at a place can open bold text, as Markdown has it.
+ * Check whether the two asterisks at a place open bold text for every reader of Markdown.
+ * They do not all agree on what punctuation is (a sign such as "©" or "→" is one for some),
+ * so the asterisks only open bold text where that does not matter: before a character of a
+ * word, or after a space, after what all of them take for punctuation, or at the start.
  *
  * @param text - The text the asterisks are in.
  * @param index - Where the asterisks are.
+ * @param isBeforeAddress - Whether an address follows them, which is written after an angle bracket.
  *
- * @returns `true` if they are followed by something that is not a space, and by
- *   punctuation only when what comes before them is a space or punctuation.
+ * @returns `true` if what follows them is not a space, and is no punctuation unless they
+ *   come first, after a space or after punctuation.
  */
-const canOpenBold = (text: string, index: number): boolean => {
-  const before = text.at(index - 1)
+const canOpenBold = (text: string, index: number, isBeforeAddress: boolean): boolean => {
+  const before = index === 0 ? undefined : text.at(index - 1)
   const after = text.at(index + 2)
-  const isAfterStart = index === 0 || isOfKind(before, REGEX_SPACE)
   return (
     after !== undefined &&
     // Asterisks next to others are read in more than one way: they are text.
-    (index === 0 || before !== '*') &&
+    before !== '*' &&
     !REGEX_SPACE.test(after) &&
-    (!REGEX_PUNCTUATION.test(after) || isAfterStart || isOfKind(before, REGEX_PUNCTUATION))
+    ((!REGEX_PUNCTUATION.test(after) && !isBeforeAddress) ||
+      before === undefined ||
+      REGEX_MARKDOWN_SPACE.test(before) ||
+      REGEX_SURE_PUNCTUATION.test(before))
   )
 }
 
 /**
- * Check whether the two asterisks at a place can close bold text, as Markdown has it.
+ * Check whether the two asterisks at a place close bold text for every reader of Markdown
+ * (see {@link canOpenBold}).
  *
  * @param text - The text the asterisks are in.
  * @param index - Where the asterisks are.
+ * @param isAfterAddress - Whether they follow an address, which is written before an angle bracket.
  *
- * @returns `true` if they follow something that is not a space, and punctuation only when
- *   what comes after them is a space, punctuation or the end.
+ * @returns `true` if what comes before them is not a space, and is no punctuation unless
+ *   they come last, before a space or before punctuation.
  */
-const canCloseBold = (text: string, index: number): boolean => {
+const canCloseBold = (text: string, index: number, isAfterAddress: boolean): boolean => {
   const before = index === 0 ? undefined : text.at(index - 1)
   const after = text.at(index + 2)
   return (
     before !== undefined &&
     after !== '*' &&
     !REGEX_SPACE.test(before) &&
-    (!REGEX_PUNCTUATION.test(before) ||
+    ((!REGEX_PUNCTUATION.test(before) && !isAfterAddress) ||
       after === undefined ||
-      REGEX_SPACE.test(after) ||
-      REGEX_PUNCTUATION.test(after))
+      REGEX_MARKDOWN_SPACE.test(after) ||
+      REGEX_SURE_PUNCTUATION.test(after))
   )
 }
 
@@ -230,7 +243,8 @@ const findClosingBackticks = (text: string, start: number, length: number): numb
  */
 const cleanInlineCode = (code: string): string => {
   const line = code.replaceAll(/[\t ]*\n[\t ]*/g, ' ')
-  return line.startsWith(' ') && line.endsWith(' ') && line.trim() !== '' ? line.slice(1, -1) : line
+  // Without the spaces around it, which no reader of Markdown keeps all of.
+  return line.trim() === '' ? ' ' : line.trim()
 }
 
 /**
@@ -287,7 +301,8 @@ const readInlineFrom = (
   let index = start
   while (index < text.length) {
     const character = text.charAt(index)
-    if (isInBold && text.startsWith('**', index) && canCloseBold(text, index)) {
+    const isAfterAddress = literal === '' && inlines.at(-1)?.kind === 'url'
+    if (isInBold && text.startsWith('**', index) && canCloseBold(text, index, isAfterAddress)) {
       flushLiteral()
       return { inlines, end: index, closedBy: 'bold' }
     }
@@ -295,15 +310,12 @@ const readInlineFrom = (
       flushLiteral()
       return { inlines, end: index, closedBy: 'link' }
     }
-    const address = /[<fh]/.test(character) ? readAddress(text, index) : undefined
+    // The text of a link has no link of its own: an address is text there.
+    const address = !isInLink && /[<h]/i.test(character) ? readAddress(text, index) : undefined
     if (address !== undefined) {
       flushLiteral()
       inlines.push({ kind: 'url', value: address.url })
       index += address.length
-    } else if (character === '\\' && REGEX_ASCII_PUNCTUATION.test(text.charAt(index + 1))) {
-      // A character that is escaped is that character, as text.
-      literal += text.charAt(index + 1)
-      index += 2
     } else if (character === '`') {
       let end = index
       while (text.charAt(end) === '`') {
@@ -319,7 +331,11 @@ const readInlineFrom = (
         inlines.push({ kind: 'code', value: cleanInlineCode(text.slice(end, closingIndex)) })
         index = closingIndex + (end - index)
       }
-    } else if (!isInBold && text.startsWith('**', index) && canOpenBold(text, index)) {
+    } else if (
+      !isInBold &&
+      text.startsWith('**', index) &&
+      canOpenBold(text, index, !isInLink && readAddress(text, index + 2) !== undefined)
+    ) {
       const bold = readInlineFrom(text, index + 2, true, isInLink)
       if (bold.closedBy === 'bold' && bold.inlines.length > 0) {
         flushLiteral()
@@ -329,7 +345,7 @@ const readInlineFrom = (
         literal += '**'
         index += 2
       }
-    } else if (!isInLink && character === '[') {
+    } else if (!isInLink && character === '[' && !literal.endsWith('!')) {
       const link = readInlineFrom(text, index + 1, isInBold, true)
       REGEX_LINK_ADDRESS.lastIndex = link.end + 1
       const url =
@@ -365,6 +381,93 @@ const readInlineFrom = (
 const readInline = (text: string): Inline[] => readInlineFrom(text, 0, false, false).inlines
 
 /**
+ * Collect the text a line has outside its code, in order.
+ *
+ * @param inlines - What the line is made of.
+ *
+ * @returns The text of the line, of its bold parts and of its links, with a character no
+ *   check reads where something else was.
+ */
+const collectText = (inlines: Inline[]): string =>
+  inlines
+    .map((inline) => {
+      if (inline.kind === 'text') {
+        return inline.value
+      }
+      return inline.kind === 'bold' || inline.kind === 'link'
+        ? collectText(inline.content)
+        : String.fromCodePoint(0xff_fc)
+    })
+    .join('')
+
+/** What reads as Markdown in the text of release notes, with what is said of it. */
+const LOOKALIKES: { pattern: RegExp; describe: (found: string) => string }[] = [
+  {
+    pattern: /\*\*/,
+    describe: () => 'two asterisks that open or close no bold text ("**"): they will show',
+  },
+  {
+    pattern:
+      /(?<![\p{L}\p{N}*])\*[^\s*][^*]*\*(?![\p{L}\p{N}*])|(?<![\p{L}\p{N}_])_[^\s_][^_]*_(?![\p{L}\p{N}_])/u,
+    describe: (found) => `italics (${found}): the notes have none, and the marks will show`,
+  },
+  { pattern: /<!--/, describe: () => 'an HTML comment ("<!--"): it will show, as text' },
+  {
+    pattern: /(?<![\p{L}\p{N}])<\/?[a-z][\w-]*(?:\s[^<>]*)?\/?>/iu,
+    describe: (found) => `an HTML tag (${found}): it will show, as text`,
+  },
+  { pattern: /^>/, describe: () => 'a quote (">"): the notes have none, and the mark will show' },
+  {
+    pattern: /^\d+[.)](?=\s)/,
+    describe: (found) =>
+      `a number and a mark at the start of the line (${found}): the notes have no numbered list, and it is written as text`,
+  },
+  {
+    pattern: /!\[[^\]]*\]\(/,
+    describe: () => 'an image ("![…](…)"): the notes have none, and it will show as it is typed',
+  },
+  {
+    pattern: /\[\^[^\]\s]+\]/,
+    describe: (found) => `a footnote (${found}): the notes have none, and it will show as text`,
+  },
+  {
+    pattern: /\[[^\]]+\]\[[^\]]*\]|^\[[^\]]+\]:/,
+    describe: (found) =>
+      `a link by reference (${found}): it will show as text, write it [text](https://…)`,
+  },
+  {
+    pattern: /(?<!!)\[[^\]]+\]\((?!https?:\/\/)[^\s)\u{FFFC}]*\)/u,
+    describe: (found) =>
+      `a link without a full address (${found}): it will show as text, since only an address that starts with "https://" leads to the same place from the changelog and from the release`,
+  },
+  {
+    pattern: /~~\S[^~]*~~/,
+    describe: (found) => `struck text (${found}): the notes have none, and the marks will show`,
+  },
+  {
+    pattern: /\\[!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~]/,
+    describe: (found) =>
+      `a backslash (${found}): it will show, since nothing needs one. Put it in backticks if it is code`,
+  },
+]
+
+/**
+ * Find what a line of text has that reads as Markdown the notes do not have: it is written
+ * as text, which whoever wrote it may not expect.
+ *
+ * @param line - A line of the text of an item.
+ *
+ * @returns What was found, each with what will show; empty for most lines.
+ */
+export const findLookalikes = (line: string): string[] => {
+  const text = collectText(readInline(line))
+  return LOOKALIKES.flatMap(({ pattern, describe }) => {
+    const found = pattern.exec(text)?.[0]
+    return found === undefined ? [] : describe(found)
+  })
+}
+
+/**
  * Write a line of text so that Markdown shows it as it is.
  *
  * @param line - A line of text, without what it has of code, bold text and links.
@@ -383,19 +486,9 @@ const renderTextLine = (line: string, isAtLineStart: boolean): string => {
       // An underscore inside a word is one for Markdown too.
       const isInWord =
         index > 0 &&
-        isOfKind(characters.at(index - 1), REGEX_WORD_CHARACTER) &&
-        isOfKind(characters.at(index + 1), REGEX_WORD_CHARACTER)
-      // GitHub makes a link of what starts with "www.", taken from the text as it is written.
-      const isAfterWww =
-        character === '.' &&
-        index >= 3 &&
-        characters
-          .slice(index - 3, index)
-          .join('')
-          .toLowerCase() === 'www' &&
-        (index === 3 || !isOfKind(characters.at(index - 4), REGEX_WORD_CHARACTER))
+        isWordCharacter(characters.at(index - 1)) &&
+        isWordCharacter(characters.at(index + 1))
       const isEscaped =
-        isAfterWww ||
         REGEX_ESCAPED_CHARACTER.test(character) ||
         (character === '_' && !isInWord) ||
         (isAtLineStart && index === 0 && REGEX_ESCAPED_LINE_START.test(character)) ||
@@ -448,16 +541,11 @@ const renderInlineCode = (code: string): string => {
  */
 const renderInlines = (inlines: Inline[], isAtLineStart: boolean): string => {
   let rendered = ''
-  for (const [index, inline] of inlines.entries()) {
+  for (const inline of inlines) {
     const isLineStart = rendered === '' ? isAtLineStart : rendered.endsWith('\n')
     switch (inline.kind) {
       case 'text': {
-        const text = renderText(inline.value, isLineStart)
-        // An exclamation mark before a link would make an image of it.
-        rendered +=
-          text.endsWith('!') && inlines.at(index + 1)?.kind === 'link'
-            ? String.raw`${text.slice(0, -1)}\!`
-            : text
+        rendered += renderText(inline.value, isLineStart)
         break
       }
       case 'code': {

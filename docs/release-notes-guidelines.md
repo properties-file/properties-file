@@ -77,9 +77,10 @@ Format:
   (`[text](https://example.com)`) and addresses (`https://example.com`). **Everything else
   is shown as it is typed**: the release writes the notes into the changelog itself, and
   escapes what Markdown would read as something else. `Promise<string>` or `__proto__`
-  outside backticks show as they are, not as a tag or as bold text; italics, quotes, images
-  and HTML are not available. Names of functions, options, types and files still go in
-  backticks: that is how code reads best.
+  outside backticks show as they are, not as a tag or as bold text, and so does a backslash:
+  nothing needs escaping. Italics, quotes, images, footnotes and HTML are not available: their
+  marks would show. A link has a full address, starting with `https://`. Names of functions,
+  options, types and files still go in backticks: that is how code reads best.
 - A code block goes under its item, between two lines of marks (` ``` `), the first one
   with the name of the language or nothing. Each line of the code is indented at least as
   much as the line that opens the block. The code is written as it is.
@@ -96,8 +97,10 @@ Format:
 - The release command reads the notes, in a preview too, and checks them against the rules in
   `release.config.json`. When a line is not one the notes can have, or does not follow the
   rules, it names the line, says why, and shows notes in the expected form: correct the notes
-  and run it again. The preview shows the entry as it will be written. The command cannot
-  check what the notes say, which is up to you.
+  and run it again. The preview shows the entry as it will be written, and lists under it
+  what the notes have that reads as Markdown and was written as text (`*italics*`, a
+  `<tag>`, a backslash…): **read both**, and correct the notes if that is not what you
+  mean. The command cannot check what the notes say, which is up to you.
 
 The older entries of `CHANGELOG.md` were written before these guidelines, and some are empty:
 they are not models. For the form only, here is an entry adapted from an earlier release

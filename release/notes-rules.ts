@@ -19,6 +19,7 @@ import path from 'node:path'
 import { isNormalizedError, noThrow } from '../utilities/no-throw'
 
 import { BYTE_ORDER_MARK } from './changelog'
+import { findLookalikes } from './notes-model'
 
 import type { Item, Notes, Section } from './notes-model'
 
@@ -74,6 +75,9 @@ const REGEX_CODE_CLOSING = /^(?:`{3,}|~{3,})$/
 
 /** Matches a line that would make a table of the lines around it: `| --- | :-: |`. */
 const REGEX_TABLE_LINE = /^(?=.*-)(?=.*[|:])[\t |:-]+$/
+
+/** Matches an address that has a character written as an HTML entity. */
+const REGEX_ADDRESS_ENTITY = /https?:\/\/[^\s<>]*&(?:#\d+|#x[\da-f]+|[a-z][\da-z]*);/i
 
 /** Notes in the expected form, for a repository that has no rules of its own. */
 const FREE_FORM_EXAMPLE =
@@ -145,6 +149,11 @@ export type NotesReading = {
   notes: Notes
   /** What is wrong with them, in the order of their lines. Empty when they can be used. */
   problems: NotesProblem[]
+  /**
+   * What they have that reads as Markdown and is written as text, in the order of their
+   * lines: nothing to correct, but something whoever wrote them may not expect.
+   */
+  notices: NotesProblem[]
 }
 
 /** Something the notes have that cannot be read, or a rule they do not follow. */
@@ -277,6 +286,7 @@ export const readNotes = (
   context: NotesContext
 ): NotesReading => {
   const notes: Notes = { sections: [] }
+  const notices: NotesProblem[] = []
   const isFreeForm = repositoryRules === undefined
   const problems: NotesProblem[] = []
   const lines = text.split('\n')
@@ -341,6 +351,8 @@ export const readNotes = (
         line: string
         // What was said of its lines, which is taken back if the block is never closed.
         problems: NotesProblem[]
+        // Whether its first line has a problem of its own, which says what to do with it.
+        isMisplaced?: boolean
       }
     | undefined
 
@@ -590,6 +602,19 @@ export const readNotes = (
   }
 
   /**
+   * Record what a line of text has that reads as Markdown and is written as text.
+   *
+   * @param lineNumber - Where the line is in the notes (1 for the first line).
+   * @param line - The line, as it is written.
+   * @param lineText - What the line has of the text of its item.
+   */
+  const addNotices = (lineNumber: number, line: string, lineText: string): void => {
+    for (const message of findLookalikes(lineText)) {
+      notices.push({ lineNumber, line, message })
+    }
+  }
+
+  /**
    * Find the open item a line belongs to, by how far it is indented: the deepest one whose
    * text starts at or before the line. The items under that one are closed.
    *
@@ -624,12 +649,14 @@ export const readNotes = (
   ): void => {
     const textLines = [itemText]
     const item: Item = { parts: [{ kind: 'text', lines: textLines }] }
+    const codeOpening = REGEX_CODE_OPENING.exec(itemText)?.groups
     siblings.push(item)
     openItems.push({ item, indentation })
     openText = { item, lines: textLines }
     if (section !== undefined) {
       section.itemCount++
     }
+    addNotices(lineNumber, line, itemText)
     if (itemText === '') {
       addFormProblem(
         lineNumber,
@@ -637,13 +664,24 @@ export const readNotes = (
         'This item is empty. Write what changed for the user, or remove it (with its ' +
           'heading, if the section has nothing else).'
       )
-    } else if (REGEX_CODE_OPENING.test(itemText) || REGEX_CODE_CLOSING.test(itemText)) {
+    } else if (codeOpening !== undefined) {
       addFormProblem(
         lineNumber,
         line,
         'A code block starts on a line of its own, under its item: write what the code shows ' +
           'after "- ", then the block on the next lines, indented by two spaces.'
       )
+      // What follows is read as the code of that block, up to the line that closes it.
+      openCode = {
+        lines: [],
+        indentation: indentation + 2,
+        marks: codeOpening.marks,
+        lineNumber,
+        line,
+        problems: [],
+        isMisplaced: true,
+      }
+      openText = undefined
     } else if (REGEX_PLACEHOLDER.test(itemText.replaceAll(REGEX_EMPHASIS, '').trim())) {
       addFormProblem(
         lineNumber,
@@ -752,12 +790,21 @@ export const readNotes = (
             'its heading, if the section has nothing else).'
         )
       }
+    } else if (REGEX_TABLE_LINE.test(line) || /^\|.*\|\s*$/.test(line)) {
+      addFormProblem(
+        lineNumber,
+        line,
+        'This line is a row of a table, and the notes have no table. Write each row as an ' +
+          'item ("- name: value").'
+      )
     } else {
       addFormProblem(
         lineNumber,
         line,
-        'Everything in a section is a list item: start the line with "- ", or indent it to ' +
-          'continue the item above.'
+        items.length === 0
+          ? 'Everything in a section is a list item: start the line with "- ".'
+          : 'Everything in a section is a list item: start the line with "- ", or indent ' +
+              'it to continue the item above.'
       )
     }
   }
@@ -802,7 +849,7 @@ export const readNotes = (
         parent.item.parts.push({ kind: 'list', items: siblings })
       }
       startItem(siblings, indentation, lineNumber, line, content.slice(1).trim())
-    } else if (REGEX_OTHER_LIST_MARKER.test(content)) {
+    } else if (/^[*+]\s/.test(content)) {
       addFormProblem(
         lineNumber,
         line,
@@ -825,8 +872,20 @@ export const readNotes = (
           'The lines that continue an item are indented by two spaces at least, like its text.'
         )
       } else if (openText?.item === holder) {
+        addNotices(lineNumber, line, content)
         openText.lines.push(content)
+      } else if (openText !== undefined) {
+        // Right under the text of an item that is indented more: Markdown would read the
+        // line as the rest of that text, and the indentation says it is not.
+        addFormProblem(
+          lineNumber,
+          line,
+          'This line follows the text of an item it is not indented under. Indent it like ' +
+            'that text to continue it, or leave a blank line before it to make it a ' +
+            'paragraph of the item above.'
+        )
       } else {
+        addNotices(lineNumber, line, content)
         const textLines = [content]
         holder.parts.push({ kind: 'text', lines: textLines })
         openText = { item: holder, lines: textLines }
@@ -943,8 +1002,18 @@ export const readNotes = (
       readCodeLine(openCode, lineNumber, line, structureLines[index])
       continue
     }
-    if (/^[\t ]*$/.test(line)) {
+    // A line that only has spaces is blank, whatever kind of space they are.
+    if (/^\s*$/u.test(line)) {
       openText = undefined
+      continue
+    }
+    const oddSpace = /[^\t ]/u.exec(/^\s*/u.exec(line)?.[0] ?? '')?.[0]
+    if (oddSpace !== undefined) {
+      problems.push({
+        lineNumber,
+        line,
+        message: `This line starts with a space that is not an ordinary one (U+${(oddSpace.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}), which comes with text copied from a page. Delete what the line starts with, and type the spaces again.`,
+      })
       continue
     }
 
@@ -957,6 +1026,15 @@ export const readNotes = (
     // What is forbidden comes first: when a line has to go, that is the thing to know about
     // it. Most of it is looked for in the text, not in the code the text quotes.
     const lineText = line.replaceAll(REGEX_INLINE_CODE, '')
+    if (REGEX_ADDRESS_ENTITY.test(lineText)) {
+      problems.push({
+        lineNumber,
+        line,
+        message:
+          'This line has an address with a character written as HTML writes it ("&amp;" for ' +
+          '"&"). Write the address as a browser shows it, with the character itself.',
+      })
+    }
     for (const forbidden of forbiddenPatterns) {
       const found = forbidden.expression.exec(forbidden.isInCode ? line : lineText)?.[0]
       if (found !== undefined) {
@@ -976,6 +1054,8 @@ export const readNotes = (
     for (const problem of openCode.problems) {
       problems.splice(problems.indexOf(problem), 1)
     }
+  }
+  if (openCode !== undefined && openCode.isMisplaced !== true) {
     problems.push({
       lineNumber: openCode.lineNumber,
       line: openCode.line,
@@ -1002,6 +1082,7 @@ export const readNotes = (
   // found.
   return {
     notes,
+    notices,
     problems: problems.toSorted(
       (first, second) =>
         (first.lineNumber ?? Number.MAX_SAFE_INTEGER) -

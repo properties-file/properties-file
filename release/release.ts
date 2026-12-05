@@ -521,6 +521,19 @@ export const release = (options: ReleaseOptions): string => {
   const committed = noThrow(() => {
     execute('npm', ['version', version, '--no-git-tag-version'])
     log(`   ${isDryRun ? '⏭️  would add' : '📝 adding'} to CHANGELOG.md:\n\n${entry}`)
+    if (notesReading.notices.length > 0) {
+      // Nothing to correct: what the notes have that is not written as whoever wrote them may
+      // expect, said where the entry is shown.
+      log(
+        '   ℹ️  Written as text, not as Markdown (the text of the notes has inline code, ' +
+          'bold text and links, and nothing else):\n' +
+          notesReading.notices
+            .map((notice) => `      - line ${String(notice.lineNumber ?? 0)}: ${notice.message}`)
+            .join('\n') +
+          '\n      Leave it if that is what you mean. Otherwise write it in another way, or ' +
+          'put it in backticks if it is code.\n'
+      )
+    }
     if (!isDryRun) {
       writeFileSync(changelogPath, changelog)
     }

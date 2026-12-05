@@ -269,11 +269,12 @@ describe('release notes', () => {
         'a | b and ~~struck~~ and $x$ and &amp;',
         String.raw`a \| b and \~\~struck\~\~ and \$x\$ and \&amp;`,
       ],
-      // A backslash is one, unless it comes before a character it escapes in Markdown.
-      [String.raw`C:\path and a \* b and \<b>`, String.raw`C:\\path and a \* b and \<b>`],
+      // A backslash is one too: nothing of the notes needs escaping.
+      [String.raw`C:\path and a\:b and \*`, String.raw`C:\\path and a\\:b and \\\*`],
+      // An image is not one, and neither is a link without a full address.
       [
-        'www.example.com and ![image](https://example.com/a.png)',
-        String.raw`www\.example.com and \![image](https://example.com/a.png)`,
+        'www.example.com and ![image](https://example.com/a.png) and [guide](docs/guide.md)',
+        String.raw`www.example.com and !\[image\](<https://example.com/a.png>) and \[guide\](docs/guide.md)`,
       ],
     ]) {
       expect(writeNotes(`- ${text}`)).toBe(`- ${written}`)
@@ -310,6 +311,20 @@ describe('release notes', () => {
         '[text **b**](https://example.com/x) and [no](a b)',
         String.raw`[text **b**](https://example.com/x) and \[no\](a b)`,
       ],
+      // Bold text is what every reader of Markdown takes for it: next to punctuation they
+      // all know, not next to a sign some of them take for a word.
+      ['**(beta)**, **"x"**. and (**y**)', '**(beta)**, **"x"**. and (**y**)'],
+      ['A **(sign)**© is not closed', String.raw`A \*\*(sign)\*\*© is not closed`],
+      [
+        'x**https://example.com/a** and **https://example.com/a**',
+        String.raw`x\*\*<https://example.com/a>\*\* and **<https://example.com/a>**`,
+      ],
+      // Code has no space around it, and the text of a link no link of its own.
+      ['Code `  a  ` and HTTP://EXAMPLE.COM/x', 'Code `a` and <HTTP://EXAMPLE.COM/x>'],
+      [
+        '[the https://example.com page](https://example.org)',
+        '[the https://example.com page](https://example.org)',
+      ],
       // An address is written as a link to itself: GitHub makes one of it in any case.
       [
         '<https://example.com/a> is https://example.com/a_b?x=1&y=2.',
@@ -341,12 +356,36 @@ describe('release notes', () => {
     ).toBe('- Shown:\n\n  `````md\n  ```\n  ````\n  | a |\n  | - |\n  <b>\n\n    indented\n  `````')
   })
 
-  it('read back as the same notes once they are written', () => {
-    const written = writeNotes(
-      '### Features\n\n- Returns Promise<string> for `a|b`, see [the docs](https://example.com/a_b).\n  > not a quote\n\n  ```properties\n  -:\n  ```\n\n  - __proto__ is a key\n  - https://example.com/?a=1&b=2\n\n### Bug Fixes\n\n- [label]: not a definition'
+  it('are told what they have that reads as Markdown and is written as text', () => {
+    const { notices, problems } = readNotes(
+      [
+        '### Bug Fixes',
+        '',
+        String.raw`- A key written a\:b was *only* read`,
+        '  > in comments.<br>See the [guide](docs/guide.md) and the docs[^1],',
+        '  ![shot](https://example.com/a.png) and **not closed, ~~gone~~ and [a][b].',
+        // In code, and what shows as it is meant: nothing is said.
+        String.raw`- \`a\:b\`, \`<br>\`, Promise<Buffer>, __proto__, snake_case and 2 * 3.`,
+      ].join('\n'),
+      undefined,
+      { version: '1.2.4', level: undefined }
     )
 
-    expect(writeNotes(written)).toBe(written)
+    expect(problems).toStrictEqual([])
+    expect(
+      notices.map((notice) => `${String(notice.lineNumber)}: ${notice.message}`)
+    ).toStrictEqual([
+      '3: italics (*only*): the notes have none, and the marks will show',
+      String.raw`3: a backslash (\:): it will show, since nothing needs one. Put it in backticks if it is code`,
+      '4: an HTML tag (<br>): it will show, as text',
+      '4: a quote (">"): the notes have none, and the mark will show',
+      '4: a footnote ([^1]): the notes have none, and it will show as text',
+      '4: a link without a full address ([guide](docs/guide.md)): it will show as text, since only an address that starts with "https://" leads to the same place from the changelog and from the release',
+      '5: two asterisks that open or close no bold text ("**"): they will show',
+      '5: an image ("![…](…)"): the notes have none, and it will show as it is typed',
+      '5: a link by reference ([a][b]): it will show as text, write it [text](https://…)',
+      '5: struck text (~~gone~~): the notes have none, and the marks will show',
+    ])
   })
 
   it('are refused where a line is nothing they can have, with what to write', () => {
@@ -363,8 +402,6 @@ describe('release notes', () => {
       '7: What follows the marks that open a code block is the name of its language, in one word ("```ts"), or nothing.',
       '11: This code block is empty: remove it.',
       '14: A code block starts on a line of its own, under its item: write what the code shows after "- ", then the block on the next lines, indented by two spaces.',
-      `15: ${OTHER_MARKER}`,
-      `16: ${OTHER_MARKER}`,
     ])
     // A character that does not show is named, and shown where it is.
     expect(() => writeNotes(`- A control${String.fromCodePoint(7)} character.`)).toThrow(
@@ -381,6 +418,30 @@ describe('release notes', () => {
         '      - **Short name of the fix.** What was wrong, and what happens now.',
       ].join('\n')
     )
+    // What a line is cannot always be told: it is asked, not guessed.
+    const nonBreakingSpace = String.fromCodePoint(0xa0)
+    for (const [notes, problem] of [
+      [
+        '- a\n  - b\n  c',
+        '3: This line follows the text of an item it is not indented under. Indent it like that text to continue it, or leave a blank line before it to make it a paragraph of the item above.',
+      ],
+      [
+        `- a\n${nonBreakingSpace}${nonBreakingSpace}- b`,
+        '2: This line starts with a space that is not an ordinary one (U+00A0), which comes with text copied from a page. Delete what the line starts with, and type the spaces again.',
+      ],
+      [
+        '- See https://example.com/?a=1&amp;b=2 and [l](https://example.com/?c=&copy;).',
+        '1: This line has an address with a character written as HTML writes it ("&amp;" for "&"). Write the address as a browser shows it, with the character itself.',
+      ],
+    ]) {
+      expect(
+        findNotesProblems(notes, undefined, { version: '1.2.4', level: undefined }).map(
+          (found) => `${String(found.lineNumber)}: ${found.message}`
+        )
+      ).toStrictEqual([problem])
+    }
+    // A line that only has spaces of another kind is a blank line.
+    expect(writeNotes(`- a\n  ${nonBreakingSpace}\n  b`)).toBe('- a\n\n  b')
     // A heading is written in one way, with or without rules.
     expect(() => writeNotes('## Fixes\n\n- One.')).toThrow(
       'The only headings the notes can have are "### Title", written exactly so.'
@@ -2180,6 +2241,9 @@ const WRONG_HEADING = `${WRONG_HEADING_START}${HEADING_ADVICE}`
 const BEFORE_SECTIONS = `The notes start with one of the headings ${HEADING_LIST}. This line, and the line of text after it, are not in a section: put what is there under one, as list items ("- …").`
 
 /** What the validator says of a line that is neither an item nor the rest of one. */
+const NOT_AN_ITEM_FIRST = 'Everything in a section is a list item: start the line with "- ".'
+
+/** What the validator says of a line that is not a list item, after an item. */
 const NOT_AN_ITEM =
   'Everything in a section is a list item: start the line with "- ", or indent it to continue the item above.'
 
@@ -2365,7 +2429,7 @@ describe('release notes rules', () => {
       )
     ).toStrictEqual([
       `1: ${BEFORE_SECTIONS}`,
-      `6: ${NOT_AN_ITEM}`,
+      `6: ${NOT_AN_ITEM_FIRST}`,
       `9: ${OTHER_MARKER}`,
       `10: ${OTHER_MARKER}`,
       `11: ${OTHER_MARKER}`,
@@ -2374,9 +2438,9 @@ describe('release notes rules', () => {
       // A rule whose marks have spaces between them, which is one after "- " too.
       `14: ${UNDERLINE}`,
       `15: ${UNDERLINE}`,
-      // What follows "- " is the text of an item, whatever it starts with; another marker
-      // is not one, under an item either.
-      `18: ${OTHER_MARKER}`,
+      // What follows "- " is the text of an item, whatever it starts with. A line right
+      // under an item it is not indented under could be read as the rest of it.
+      '18: This line follows the text of an item it is not indented under. Indent it like that text to continue it, or leave a blank line before it to make it a paragraph of the item above.',
     ])
     // A "#" that Markdown does not read as a heading is the text of its item.
     expect(
@@ -2557,7 +2621,7 @@ describe('release notes rules', () => {
         // A long line is not quoted whole.
         `   2. line 5: Full changelog: ${'x'.repeat(104)}…`,
         '      No changelog link. Here: "Full changelog".',
-        `      ${NOT_AN_ITEM}`,
+        `      ${NOT_AN_ITEM_FIRST}`,
         '',
         '   Notes in the expected form:',
         '',
