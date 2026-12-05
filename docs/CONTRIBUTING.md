@@ -207,8 +207,9 @@ Three things about the command are there to prevent mistakes:
   comment, an image, a footnote, a link by reference, with a title or without a full
   address, struck text, bold text written with underscores, asterisks that close no bold
   text, a box to tick, a character written as HTML writes it (`&mdash;`), a backslash before
-  punctuation; and a line that starts with `- ` right under text that does not end a
-  sentence, which is read as an item and may be the rest of that sentence. Nothing there
+  punctuation; and an indented line that starts with `- ` right under text that does not end
+  a sentence, which is read as an item under that one and may be the rest of the sentence.
+  Nothing there
   stops the release: it is for whoever wrote the notes to check that it is what they
   mean. What the model cannot decide is what
   GitHub does after it has rendered the page: it shows `:name:` as an emoji when it knows the

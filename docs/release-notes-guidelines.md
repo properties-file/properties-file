@@ -84,7 +84,7 @@ Format:
   browser shows it (`&`, not `&amp;`): without one it is written as text. Names of functions,
   options, types and files still go in backticks: that is how code reads best.
 - Lines are indented with ordinary spaces: text copied from a web page can come with other
-  ones, which are refused. A line of text does not start with `- `, `* `, `+ `, `#` or a number and a dot, which Markdown reads as the start of something else: break the line at another word. A line that continues an item
+  ones, which are refused. A line of text does not start with `- `, `* `, `+ ` or `#`, which Markdown reads as the start of something else: break the line at another word. (One that starts with a number and a dot is written as text, and the preview says so.) A line that continues an item
   is indented like the text of that item; right under an item of its own, it either
   continues that one (indented like it) or comes after a blank line.
 - A code block goes under its item, between two lines of marks (` ``` `), the first one

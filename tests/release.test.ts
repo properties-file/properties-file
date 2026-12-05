@@ -261,6 +261,12 @@ describe('release notes', () => {
     expect(() => writeNotes('### #\n\n- One.')).toThrow(
       'The only headings the notes can have are "### Title", written exactly so.'
     )
+    // A "#" that would close the heading is written as the character it is, and a
+    // version is the heading of the entry, which the notes do not have.
+    expect(writeNotes('### a # #\n\n- One.')).toBe(String.raw`### a \#` + '\n\n- One.')
+    expect(() => writeNotes('### 1.2.4\n\n- One.')).toThrow(
+      'Remove it: the release writes the heading of the entry, with its version, itself.'
+    )
   })
 
   it('show as it is typed everything that is not code, bold text or a link', () => {
@@ -277,7 +283,13 @@ describe('release notes', () => {
         String.raw`a \| b and \~\~struck\~\~ and \$x\$ and \&amp;`,
       ],
       // A backslash is one too: nothing of the notes needs escaping.
-      [String.raw`C:\path and a\:b and \*`, String.raw`C:\\path and a\\:b and \\\*`],
+      [String.raw`C:\path and a\:b and \*`, String.raw`C:\\path and a\\:b and &#92;\*`],
+      // Before an asterisk or an underscore, in bold text too, it is written by its number:
+      // prettier would write another count of backslashes there.
+      [
+        String.raw`**A \_\_proto\_\_ key is kept.**`,
+        String.raw`**A &#92;\_&#92;\_proto&#92;\_&#92;\_ key is kept.**`,
+      ],
       // An image is not one, and neither is a link without a full address.
       [
         'www.example.com and ![image](https://example.com/a.png) and [guide](docs/guide.md)',
@@ -326,6 +338,16 @@ describe('release notes', () => {
         'x**https://example.com/a** and **https://example.com/a**',
         String.raw`x\*\*<https://example.com/a>\*\* and **<https://example.com/a>**`,
       ],
+      // A character written with two units is punctuation, or not, as a whole: the
+      // asterisks next to one are told apart like next to any other.
+      [
+        `a**${String.fromCodePoint(0x1_01_00)}b**cx**${String.fromCodePoint(0x1_01_00)}d**`,
+        String.raw`a\*\*` +
+          `${String.fromCodePoint(0x1_01_00)}b**cx**${String.fromCodePoint(0x1_01_00)}d` +
+          String.raw`\*\*`,
+      ],
+      // A link says something: one whose text is only spaces is text.
+      ['see [ ](https://example.com/a)', String.raw`see \[ \](<https://example.com/a>)`],
       // Code keeps its spaces, but for one on each side when it has one on both, as in
       // Markdown; the text of a link has no link of its own.
       [
@@ -371,6 +393,21 @@ describe('release notes', () => {
       ],
     ]) {
       expect(writeNotes(`- ${text}`)).toBe(`- ${written}`)
+    }
+  })
+
+  it('are read in a time that grows like their length, whatever they open and never close', () => {
+    // Each of these took minutes at this length when every mark was read from again.
+    for (const text of [
+      '**a ['.repeat(8000),
+      '[**a '.repeat(8000),
+      '['.repeat(40_000),
+      `https://example.com/${')'.repeat(40_000)}`,
+    ]) {
+      const start = Date.now()
+
+      expect(writeNotes(`- x ${text}`).length).toBeGreaterThan(text.length)
+      expect(Date.now() - start).toBeLessThan(4000)
     }
   })
 
@@ -519,8 +556,23 @@ describe('release notes', () => {
         level: undefined,
       }).map((found) => `${String(found.lineNumber)}: ${found.message}`)
     ).toStrictEqual([
-      '3: This line is indented much more than the text of its item. If it is code, put it in a code block: a line of ``` before it and one after it, the three of them indented like the text of the item. If it is text, indent it like that text.',
+      '3: This line is indented much more than the text of its item. If it is code, put it in a code block: a line of ``` before it and one after it. Indent the code and both of these lines like the text of the item. If it is text, indent it like that text.',
     ])
+    // An address is what the release would write as one: code can run over two lines, or
+    // be between marks of another length, and a title has addresses too.
+    for (const [notes, lineNumber] of [
+      ['- a `b\n  c` [l](https://example.com/?a&amp;b) `d`', 2],
+      ['- `x [l](https://example.com/?a&amp;b) ``', 1],
+      ['### See www.example.com/?a&amp;b\n\n- One.', 1],
+    ] as const) {
+      expect(
+        findNotesProblems(notes, undefined, { version: '1.2.4', level: undefined }).map(
+          (found) => `${String(found.lineNumber)}: ${found.message.slice(0, 38)}`
+        )
+      ).toStrictEqual([`${String(lineNumber)}: This line has an address with a charac`])
+    }
+    // In code, such an address is code.
+    expect(writeNotes('- `https://example.com/?a&amp;b`')).toBe('- `https://example.com/?a&amp;b`')
     // A line that only has spaces of another kind is a blank line.
     expect(writeNotes(`- a\n  ${nonBreakingSpace}\n  b`)).toBe('- a\n\n  b')
     // A heading is written in one way, with or without rules.
@@ -2698,7 +2750,7 @@ describe('release notes rules', () => {
       describeNotesProblems(findNotesProblems(notes, RULES, PATCH_RELEASE), RULES, PATCH_RELEASE)
     ).toBe(
       [
-        '🚨 the release notes do not follow the rules of release.config.json (2 places to correct):',
+        '🚨 the release notes are not in the form a release reads, or do not follow the rules of release.config.json (2 places to correct):',
         '',
         '   1. line 1: Fixes.',
         `      The notes start with one of the headings ${HEADING_LIST}. This line is not in a section: put what is there under one, as list items ("- …").`,
@@ -2723,7 +2775,7 @@ describe('release notes rules', () => {
       )
     ).toBe(
       [
-        '🚨 the release notes do not follow the rules of release.config.json (1 place to correct):',
+        '🚨 the release notes are not in the form a release reads, or do not follow the rules of release.config.json (1 place to correct):',
         '',
         '   1. the notes as a whole',
         '      2.0.0 is a new major version: its notes need a "### BREAKING CHANGES" section saying what breaks. If nothing breaks, it is not a major version: release a minor or a patch one.',
@@ -3085,7 +3137,7 @@ describe('release notes rules of a repository', () => {
           releaseIn(repository, 'patch', { isDryRun, notes: '### Fixes\n\n- Fix #12.' })
         ).toThrow(
           [
-            '🚨 the release notes do not follow the rules of release.config.json (2 places to correct):',
+            '🚨 the release notes are not in the form a release reads, or do not follow the rules of release.config.json (2 places to correct):',
             '',
             '   1. line 1: ### Fixes',
             `      ${WRONG_HEADING}`,
@@ -3124,7 +3176,7 @@ describe('release notes rules of a repository', () => {
           })
         ).toThrow(
           [
-            '🚨 the release notes do not follow the rules of release.config.json (2 places to correct):',
+            '🚨 the release notes are not in the form a release reads, or do not follow the rules of release.config.json (2 places to correct):',
             '',
             '   1. line 1: ## [1.2.4](https://example.com) (2026-03-04)',
             `      ${WRONG_HEADING_START} Remove it: the release writes the heading of the entry, with its version, itself.`,
@@ -3139,7 +3191,7 @@ describe('release notes rules of a repository', () => {
             notes: '### Fixes\n\n* Fix #42.\n- Shown:\n\n    ```js\n  x()\n    ```',
           })
         ).toThrow(
-          /^🚨 the release notes do not follow the rules of release\.config\.json \(3 places to correct\):\n\n {3}1\. line 1: ### Fixes\n[^\n]+\n {3}2\. line 3: \* Fix #42\.\n {6}No issue number\. Here: "#42"\.\n[^\n]+\n {3}3\. line 7: {3}x\(\)\n {6}This line is in a code block, but indented less than the line that opens the block\./
+          /^🚨 the release notes are not in the form a release reads, or do not follow the rules of release\.config\.json \(3 places to correct\):\n\n {3}1\. line 1: ### Fixes\n[^\n]+\n {3}2\. line 3: \* Fix #42\.\n {6}No issue number\. Here: "#42"\.\n[^\n]+\n {3}3\. line 7: {3}x\(\)\n {6}This line is in a code block, but indented less than the line that opens the block\./
         )
         expect(() =>
           releaseIn(repository, 'patch', { isDryRun, notes: '### Bug Fixes\n\n- One:\n\n  ```' })

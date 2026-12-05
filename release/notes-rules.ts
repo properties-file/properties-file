@@ -19,7 +19,7 @@ import path from 'node:path'
 import { isNormalizedError, noThrow } from '../utilities/no-throw'
 
 import { BYTE_ORDER_MARK } from './changelog'
-import { findLookalikes } from './notes-model'
+import { findAddresses, findLookalikes } from './notes-model'
 
 import type { Item, Notes, Section } from './notes-model'
 
@@ -76,9 +76,8 @@ const REGEX_CODE_CLOSING = /^(?:`{3,}|~{3,})$/
 /** Matches a line that would make a table of the lines around it: `| --- | :-: |`. */
 const REGEX_TABLE_LINE = /^(?=.*-)(?=.*[|:])[\t |:-]+$/
 
-/** Matches an address that has a character written as an HTML entity. */
-const REGEX_ADDRESS_ENTITY =
-  /(?:(?:https?|ftp):\/\/|www\.)[^\s<>]*&(?:#\d+|#x[\da-f]+|[a-z][\da-z]*);/i
+/** Matches a character written as HTML writes it: an entity, by name or by number. */
+const REGEX_ENTITY = /&(?:#\d+|#x[\da-f]+|[a-z][\da-z]*);/i
 
 /** Notes in the expected form, for a repository that has no rules of its own. */
 const FREE_FORM_EXAMPLE =
@@ -262,7 +261,10 @@ const readFreeFormRules = (lines: string[]): NotesRules => ({
       lines.flatMap((line) => {
         const title = /^###\s+(?<title>\S.*)$/.exec(line)?.groups?.title
         // A title says something: one made of marks only would be none once written.
-        return title === undefined || !/[\p{L}\p{N}]/u.test(title)
+        // A version is no title either: it is the heading of the entry, which is not given.
+        return title === undefined ||
+          !/[\p{L}\p{N}]/u.test(title) ||
+          REGEX_VERSION_TITLE.test(title.toLowerCase())
           ? []
           : title.replace(REGEX_HEADING_CLOSING, '').trim()
       })
@@ -343,6 +345,9 @@ export const readNotes = (
   // The items the current line can belong to: the last item of the section and those it is
   // under, each with the indentation of its "- ".
   const openItems: { item: Item; indentation: number }[] = []
+  // Every paragraph of text and every title, with the line it starts on: what they hold is
+  // read once they are whole, as the release writes them.
+  const textParts: { lines: string[]; lineNumber: number }[] = []
   // The paragraph the current line would continue: no blank line came since its last line.
   let openText: { item: Item; lines: string[] } | undefined
   // The code block the current line is in.
@@ -555,6 +560,7 @@ export const readNotes = (
       node: startSection(sectionIndex === -1 ? title : rules.sections[sectionIndex]),
     }
     if (sectionIndex !== -1) {
+      textParts.push({ lines: [title], lineNumber })
       checkSectionHeading(lineNumber, line, sectionIndex)
       return
     }
@@ -652,6 +658,7 @@ export const readNotes = (
     itemText: string
   ): void => {
     const textLines = [itemText]
+    textParts.push({ lines: textLines, lineNumber })
     const item: Item = { parts: [{ kind: 'text', lines: textLines }] }
     const codeOpening = REGEX_CODE_OPENING.exec(itemText)?.groups
     siblings.push(item)
@@ -913,8 +920,9 @@ export const readNotes = (
           lineNumber,
           line,
           'This line is indented much more than the text of its item. If it is code, put it ' +
-            'in a code block: a line of ``` before it and one after it, the three of them ' +
-            'indented like the text of the item. If it is text, indent it like that text.'
+            'in a code block: a line of ``` before it and one after it. Indent the code and ' +
+            'both of these lines like the text of the item. If it is text, indent it like ' +
+            'that text.'
         )
       } else if (openText?.item === holder) {
         addNotices(lineNumber, line, content)
@@ -932,6 +940,7 @@ export const readNotes = (
       } else {
         addNotices(lineNumber, line, content)
         const textLines = [content]
+        textParts.push({ lines: textLines, lineNumber })
         holder.parts.push({ kind: 'text', lines: textLines })
         openText = { item: holder, lines: textLines }
       }
@@ -1080,15 +1089,6 @@ export const readNotes = (
     // What is forbidden comes first: when a line has to go, that is the thing to know about
     // it. Most of it is looked for in the text, not in the code the text quotes.
     const lineText = line.replaceAll(REGEX_INLINE_CODE, '')
-    if (REGEX_ADDRESS_ENTITY.test(lineText)) {
-      problems.push({
-        lineNumber,
-        line,
-        message:
-          'This line has an address with a character written as HTML writes it ("&amp;" for ' +
-          '"&"). Write the address as a browser shows it, with the character itself.',
-      })
-    }
     for (const forbidden of forbiddenPatterns) {
       const found = forbidden.expression.exec(forbidden.isInCode ? line : lineText)?.[0]
       if (found !== undefined) {
@@ -1119,6 +1119,33 @@ export const readNotes = (
     })
   }
   closeSection()
+  // An address with a character written as HTML writes it: prettier and GitHub would each
+  // show another. Addresses are those the release would write, which a look at a line
+  // cannot tell: code can hide one, or run over two lines.
+  const entityLineNumbers = new Set<number>()
+  for (const part of textParts) {
+    const addresses = findAddresses(part.lines.join('\n'))
+    for (const address of addresses) {
+      const entity = REGEX_ENTITY.exec(address)?.[0]
+      if (entity === undefined) {
+        continue
+      }
+      const offset = part.lines.findIndex((partLine) => partLine.includes(entity))
+      const lineNumber = part.lineNumber + Math.max(0, offset)
+      if (entityLineNumbers.has(lineNumber)) {
+        continue
+      }
+
+      entityLineNumbers.add(lineNumber)
+      problems.push({
+        lineNumber,
+        line: lines.at(lineNumber - 1) ?? '',
+        message:
+          'This line has an address with a character written as HTML writes it ("&amp;" ' +
+          'for "&"). Write the address as a browser shows it, with the character itself.',
+      })
+    }
+  }
 
   if (
     rules.breakingSection !== undefined &&
@@ -1180,7 +1207,7 @@ export const describeNotesProblems = (
     rules?.example ??
     FREE_FORM_EXAMPLE
   return [
-    `🚨 the release notes ${rules === undefined ? 'are not in the form a release reads' : `do not follow the rules of ${CONFIG_FILE_NAME}`} ` +
+    `🚨 the release notes are not in the form a release reads${rules === undefined ? '' : `, or do not follow the rules of ${CONFIG_FILE_NAME}`} ` +
       `(${String(places.length)} ${places.length === 1 ? 'place' : 'places'} to correct):`,
     '',
     ...places.flatMap((place, index) => [
