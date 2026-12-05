@@ -186,7 +186,9 @@ Three things about the command are there to prevent mistakes:
   - the notes are sections (`### Title`), each a list of items (`- `). An item has text, code
     blocks between two lines of marks, and items of its own, indented under it;
   - the text of an item has inline code, `**bold**` text, `[links](https://example.com)` and
-    addresses (`https://…`), and nothing else. Every other character is text, and is shown
+    addresses (`https://…`, `www.…`), and nothing else. An address is always written as a
+    link: GitHub makes one of it from the text as it is typed, before any escape is read,
+    so a backslash after it would escape nothing. Every other character is text, and is shown
     as it is typed: `Promise<string>`, `__proto__`, `a | b` or `[1]` outside backticks are
     written with the backslashes that make Markdown show them (`Promise\<string>`). A
     backslash is text too: nothing of the notes needs escaping. A link has a full address
@@ -194,7 +196,11 @@ Three things about the command are there to prevent mistakes:
   - code is written as it is, between marks that nothing in it can close;
   - a line that is none of these (text outside an item, another list marker, a table, a rule,
     a code block under no item) stops the command, in a dry run too, with the line and what
-    to write instead.
+    to write instead. So does a line the model cannot place for sure: one indented with
+    spaces that are not ordinary ones (they come with text copied from a page), one right
+    under the text of an item it is not indented under, and an address with a character
+    written as HTML writes it (`&amp;`), which prettier and GitHub would each show in
+    another way.
 
   The dry run shows the entry as it will be written, in one form whatever the notes look
   like (blank lines, indentation, the marks of code blocks). Under it, it lists what the
@@ -205,7 +211,7 @@ Three things about the command are there to prevent mistakes:
   mean. What the model cannot decide is what
   GitHub does after it has rendered the page: it shows `:name:` as an emoji when it knows the
   name, and makes links of `@names` and of numbers such as `#12` (which the rules below
-  refuse), of names that start with `www.` and of e-mail addresses. The text stays as it was
+  refuse) and of e-mail addresses. The text stays as it was
   typed; what should not become a link or an emoji goes in backticks.
 
   prettier formats `CHANGELOG.md` before it is committed, and has to leave it as the release

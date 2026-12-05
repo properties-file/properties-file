@@ -77,7 +77,8 @@ const REGEX_CODE_CLOSING = /^(?:`{3,}|~{3,})$/
 const REGEX_TABLE_LINE = /^(?=.*-)(?=.*[|:])[\t |:-]+$/
 
 /** Matches an address that has a character written as an HTML entity. */
-const REGEX_ADDRESS_ENTITY = /https?:\/\/[^\s<>]*&(?:#\d+|#x[\da-f]+|[a-z][\da-z]*);/i
+const REGEX_ADDRESS_ENTITY =
+  /(?:(?:https?|ftp):\/\/|www\.)[^\s<>]*&(?:#\d+|#x[\da-f]+|[a-z][\da-z]*);/i
 
 /** Notes in the expected form, for a repository that has no rules of its own. */
 const FREE_FORM_EXAMPLE =
@@ -790,12 +791,21 @@ export const readNotes = (
             'its heading, if the section has nothing else).'
         )
       }
+    } else if (/^\[[^\]]+\]:/.test(line)) {
+      addFormProblem(
+        lineNumber,
+        line,
+        'This line gives the address of a link, or the text of a footnote, away from where it ' +
+          'is used, and the notes have neither. Write a link where it is used, ' +
+          '[text](https://…), and what a footnote says in the item itself.'
+      )
     } else if (REGEX_TABLE_LINE.test(line) || /^\|.*\|\s*$/.test(line)) {
       addFormProblem(
         lineNumber,
         line,
-        'This line is a row of a table, and the notes have no table. Write each row as an ' +
-          'item ("- name: value").'
+        'This line is a row of a table, and the notes have no table. Write each row of ' +
+          'values as an item ("- name: value"), and leave out the row of titles and the line ' +
+          'of marks under it.'
       )
     } else {
       addFormProblem(
@@ -844,6 +854,16 @@ export const readNotes = (
         )
       }
       const lastPart = parent.item.parts.at(-1)
+      // Right under text that does not end a sentence, the line may be the rest of it.
+      if (openText?.item === parent.item && !/[!.:;?]$/.test(openText.lines.at(-1) ?? '')) {
+        notices.push({
+          lineNumber,
+          line,
+          message:
+            'an item under the one above ("- " at the start of a line that follows text): ' +
+            'if it is the rest of a sentence, break the line at another word',
+        })
+      }
       const siblings: Item[] = lastPart?.kind === 'list' ? lastPart.items : []
       if (lastPart?.kind !== 'list') {
         parent.item.parts.push({ kind: 'list', items: siblings })
@@ -853,7 +873,9 @@ export const readNotes = (
       addFormProblem(
         lineNumber,
         line,
-        'An item starts with "- ": the other list markers ("*", "+", "1.") are not used.'
+        'This line starts with the mark of another kind of list ("*", "+"). If it is an item, ' +
+          'it starts with "- ". If it is the rest of a sentence, break the line at another ' +
+          'word: a line of text does not start with the mark of a list.'
       )
     } else if (REGEX_TABLE_LINE.test(content)) {
       addFormProblem(
@@ -870,6 +892,19 @@ export const readNotes = (
           lineNumber,
           line,
           'The lines that continue an item are indented by two spaces at least, like its text.'
+        )
+      } else if (
+        openText === undefined &&
+        indentation >= (openItems.at(-1)?.indentation ?? 0) + 6
+      ) {
+        // A paragraph that starts four spaces further than the text of its item: Markdown
+        // reads that as code, and the notes have code in blocks only.
+        addFormProblem(
+          lineNumber,
+          line,
+          'This line is indented much more than the text of its item. If it is code, put it ' +
+            'in a code block (a line of ``` before and after it). If it is text, indent it ' +
+            'like the text of the item.'
         )
       } else if (openText?.item === holder) {
         addNotices(lineNumber, line, content)

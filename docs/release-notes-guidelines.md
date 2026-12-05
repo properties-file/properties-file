@@ -74,16 +74,22 @@ Format:
   one: more text, a code block, or items of its own (indented by two spaces, with `- ` too).
   Nothing else: no other heading, no text outside an item, no table, no rule (`---`).
 - The text of an item has inline code (`` `code` ``), bold text (`**bold**`), links
-  (`[text](https://example.com)`) and addresses (`https://example.com`). **Everything else
+  (`[text](https://example.com)`) and addresses (`https://example.com`, `www.example.com`),
+  which become links. **Everything else
   is shown as it is typed**: the release writes the notes into the changelog itself, and
   escapes what Markdown would read as something else. `Promise<string>` or `__proto__`
   outside backticks show as they are, not as a tag or as bold text, and so does a backslash:
   nothing needs escaping. Italics, quotes, images, footnotes and HTML are not available: their
-  marks would show. A link has a full address, starting with `https://`. Names of functions,
+  marks would show. A link needs a full address, starting with `https://`, written as a
+  browser shows it (`&`, not `&amp;`): without one it is written as text. Names of functions,
   options, types and files still go in backticks: that is how code reads best.
+- Lines are indented with ordinary spaces: text copied from a web page can come with other
+  ones, which are refused. A line of text does not start with `- `, `* ` or `+ `, which
+  would make an item of it: break the line at another word.
 - A code block goes under its item, between two lines of marks (` ``` `), the first one
   with the name of the language or nothing. Each line of the code is indented at least as
-  much as the line that opens the block. The code is written as it is.
+  much as the line that opens the block. The code is written as it is. Code that is only
+  indented, without the lines of marks, is refused.
 - No item left empty, as a placeholder (such as `- …`, `- TODO`, `- TBD`, `- None`,
   `- N/A`) or copied from the example the command shows: a section with nothing to say is
   left out.

@@ -274,7 +274,7 @@ describe('release notes', () => {
       // An image is not one, and neither is a link without a full address.
       [
         'www.example.com and ![image](https://example.com/a.png) and [guide](docs/guide.md)',
-        String.raw`www.example.com and !\[image\](<https://example.com/a.png>) and \[guide\](docs/guide.md)`,
+        String.raw`[www.example.com](https://www.example.com) and !\[image\](<https://example.com/a.png>) and \[guide\](docs/guide.md)`,
       ],
     ]) {
       expect(writeNotes(`- ${text}`)).toBe(`- ${written}`)
@@ -319,11 +319,31 @@ describe('release notes', () => {
         'x**https://example.com/a** and **https://example.com/a**',
         String.raw`x\*\*<https://example.com/a>\*\* and **<https://example.com/a>**`,
       ],
-      // Code has no space around it, and the text of a link no link of its own.
-      ['Code `  a  ` and HTTP://EXAMPLE.COM/x', 'Code `a` and <HTTP://EXAMPLE.COM/x>'],
+      // Code keeps its spaces, but for one on each side when it has one on both, as in
+      // Markdown; the text of a link has no link of its own.
+      [
+        'Code `  a  `, ` b `, `  c` and HTTP://EXAMPLE.COM/x',
+        'Code `  a  `, `b`, `  c` and <HTTP://EXAMPLE.COM/x>',
+      ],
+      // An address with brackets is written as prettier writes it.
+      [
+        '[Java does](https://example.com/x.html?a=1&b=2#load(java.io.Reader)).',
+        '[Java does](<https://example.com/x.html?a=1&b=2#load(java.io.Reader)>).',
+      ],
       [
         '[the https://example.com page](https://example.org)',
         '[the https://example.com page](https://example.org)',
+      ],
+      // GitHub takes an address from the text before anything is escaped in it, up to the
+      // next space or angle bracket: a backslash written after one would escape nothing.
+      // What starts like an address is never left as text, even when nothing follows it.
+      [
+        'www.a.com/<table> and ftp://example.com/<b> and http://<i>',
+        String.raw`[www.a.com/](https://www.a.com/)\<table> and <ftp://example.com/>\<b> and <http://>\<i>`,
+      ],
+      [
+        '(www.b.co/x_y), **www.c.co** and xwww.e.co/<b>',
+        String.raw`([www.b.co/x_y](https://www.b.co/x_y)), **[www.c.co](https://www.c.co)** and xwww.e.co/\<b>`,
       ],
       // An address is written as a link to itself: GitHub makes one of it in any case.
       [
@@ -373,6 +393,20 @@ describe('release notes', () => {
 
     expect(problems).toStrictEqual([])
     expect(
+      readNotes(
+        String.raw`- Keys such as \_\_proto\_\_ and \*.example.com are kept, with code such as [the ` +
+          '`x`' +
+          ' one][ref] and a size of 1024 * 1024' +
+          '\n  - 2 bytes.',
+        undefined,
+        { version: '1.2.4', level: undefined }
+      ).notices.map((notice) => `${String(notice.lineNumber)}: ${notice.message}`)
+    ).toStrictEqual([
+      '1: a link by reference ([the … one][ref]): it will show as text, write it [text](https://…)',
+      String.raw`1: a backslash (\_): it will show, since nothing needs one. Put it in backticks if it is code`,
+      '2: an item under the one above ("- " at the start of a line that follows text): if it is the rest of a sentence, break the line at another word',
+    ])
+    expect(
       notices.map((notice) => `${String(notice.lineNumber)}: ${notice.message}`)
     ).toStrictEqual([
       '3: italics (*only*): the notes have none, and the marks will show',
@@ -380,9 +414,9 @@ describe('release notes', () => {
       '4: an HTML tag (<br>): it will show, as text',
       '4: a quote (">"): the notes have none, and the mark will show',
       '4: a footnote ([^1]): the notes have none, and it will show as text',
-      '4: a link without a full address ([guide](docs/guide.md)): it will show as text, since only an address that starts with "https://" leads to the same place from the changelog and from the release',
+      '4: a link without a full address ([guide](docs/guide.md)): it will show as text. Write the address in full, starting with "https://": only that leads to the same place from the changelog and from the release',
       '5: two asterisks that open or close no bold text ("**"): they will show',
-      '5: an image ("![…](…)"): the notes have none, and it will show as it is typed',
+      '5: an image ("![…](…)"): the notes have none, and it will show as text, with its address as a link',
       '5: a link by reference ([a][b]): it will show as text, write it [text](https://…)',
       '5: struck text (~~gone~~): the notes have none, and the marks will show',
     ])
@@ -440,6 +474,15 @@ describe('release notes', () => {
         )
       ).toStrictEqual([problem])
     }
+    // Code is in a block: a paragraph that is only indented further is not taken for one.
+    expect(
+      findNotesProblems('- Use this:\n\n      const a = 1', undefined, {
+        version: '1.2.4',
+        level: undefined,
+      }).map((found) => `${String(found.lineNumber)}: ${found.message}`)
+    ).toStrictEqual([
+      '3: This line is indented much more than the text of its item. If it is code, put it in a code block (a line of ``` before and after it). If it is text, indent it like the text of the item.',
+    ])
     // A line that only has spaces of another kind is a blank line.
     expect(writeNotes(`- a\n  ${nonBreakingSpace}\n  b`)).toBe('- a\n\n  b')
     // A heading is written in one way, with or without rules.
@@ -2295,8 +2338,6 @@ describe('release notes rules', () => {
       '  ```properties',
       '  # a comment that looks like a heading, and issue #12 in code',
       '  ```',
-      '',
-      '      # more code, indented under the item',
       '',
       '  - A nested item.',
       '',

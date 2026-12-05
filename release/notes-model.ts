@@ -111,18 +111,29 @@ const REGEX_MARKDOWN_SPACE = /[\t\n\f\r\p{Zs}]/u
 
 /**
  * Matches where a link leads, at a given place: an address without what would end it or
- * need escaping (spaces, brackets of any kind, backslashes), then the bracket that closes it.
+ * need escaping (spaces, angle and square brackets, backslashes), whose round brackets go
+ * by pairs, then the bracket that closes it.
  */
-const REGEX_LINK_ADDRESS = /\((?<url>https?:\/\/[^\s<>()[\]\\]+)\)/iy
+const REGEX_LINK_ADDRESS =
+  /\((?<url>https?:\/\/(?:[^\s<>()[\]\\]|\((?:[^\s<>()[\]\\]|\([^\s<>()[\]\\]*\))*\))+)\)/iy
 
 /**
- * Matches an address written as it is, at a given place. GitHub makes a link of one, and
- * takes it from the text before anything is escaped in it: it is written as a link.
+ * Matches an address written as it is, at a given place, or the start of one. GitHub makes a
+ * link of what starts so ("http://", "https://", "ftp://"), and takes it from the text
+ * before anything is escaped in it, up to the next space or angle bracket: a backslash written there
+ * to escape what follows would be part of the address, and escape nothing. None is ever
+ * left as text: it is written as a link, which ends where it says.
  */
-const REGEX_ADDRESS = /https?:\/\/[^\s<>[\]`]+/iy
+const REGEX_ADDRESS = /(?:https?|ftp):\/\/[^\s<>[\]`]*/iy
 
 /** Matches an address between angle brackets, at a given place: how one is written. */
-const REGEX_BRACKETED_ADDRESS = /<(?<url>https?:\/\/[^\s<>]+)>/iy
+const REGEX_BRACKETED_ADDRESS = /<(?<url>(?:https?|ftp):\/\/[^\s<>]*)>/iy
+
+/**
+ * Matches what starts with "www.", at a given place: GitHub makes a link of it in the same
+ * way as of an address (see {@link REGEX_ADDRESS}).
+ */
+const REGEX_WWW_ADDRESS = /www\.[^\s<>()[\]`\\]*/iy
 
 /** Matches what ends a sentence or a clause after an address, and is not part of it. */
 const REGEX_ADDRESS_ENDING = /[!"'*,.:;?_~]+$/
@@ -234,8 +245,8 @@ const findClosingBackticks = (text: string, start: number, length: number): numb
 }
 
 /**
- * Put what inline code holds in the form Markdown shows it in: on one line, without the one
- * space that can separate it from its backticks.
+ * Put what inline code holds in the form Markdown shows it in: on one line, and without one
+ * space on each side when it has one on both, which only separates it from its backticks.
  *
  * @param code - What is between the backticks.
  *
@@ -243,8 +254,7 @@ const findClosingBackticks = (text: string, start: number, length: number): numb
  */
 const cleanInlineCode = (code: string): string => {
   const line = code.replaceAll(/[\t ]*\n[\t ]*/g, ' ')
-  // Without the spaces around it, which no reader of Markdown keeps all of.
-  return line.trim() === '' ? ' ' : line.trim()
+  return line.startsWith(' ') && line.endsWith(' ') && line.trim() !== '' ? line.slice(1, -1) : line
 }
 
 /**
@@ -268,7 +278,27 @@ const readAddress = (text: string, index: number): { url: string; length: number
   while (url?.endsWith(')') === true && url.split('(').length < url.split(')').length) {
     url = url.slice(0, -1).replace(REGEX_ADDRESS_ENDING, '')
   }
-  return url === undefined || /^[a-z]+:\/\/$/.test(url) ? undefined : { url, length: url.length }
+  return url === undefined ? undefined : { url, length: url.length }
+}
+
+/**
+ * Read what starts with "www." at a place, when something does: GitHub makes a link of it.
+ *
+ * @param text - The text of an item, or of a part of one.
+ * @param index - Where to look.
+ *
+ * @returns What GitHub would take for an address, without the punctuation that follows it,
+ *   or `undefined` when nothing starts with "www." there or when it is the end of a word.
+ */
+const readWwwAddress = (text: string, index: number): string | undefined => {
+  if (index > 0 && isWordCharacter(text.at(index - 1))) {
+    return undefined
+  }
+  REGEX_WWW_ADDRESS.lastIndex = index
+  const found = REGEX_WWW_ADDRESS.exec(text)?.[0]
+  const address = found?.replace(REGEX_ADDRESS_ENDING, '')
+  // "www." itself is kept whole: its dot is not what follows an address.
+  return address === undefined || address.length >= 4 ? address : found?.slice(0, 4)
 }
 
 /**
@@ -301,7 +331,8 @@ const readInlineFrom = (
   let index = start
   while (index < text.length) {
     const character = text.charAt(index)
-    const isAfterAddress = literal === '' && inlines.at(-1)?.kind === 'url'
+    // After an address or a link, the asterisks follow a bracket in what is written.
+    const isAfterAddress = literal === '' && ['url', 'link'].includes(inlines.at(-1)?.kind ?? '')
     if (isInBold && text.startsWith('**', index) && canCloseBold(text, index, isAfterAddress)) {
       flushLiteral()
       return { inlines, end: index, closedBy: 'bold' }
@@ -311,11 +342,21 @@ const readInlineFrom = (
       return { inlines, end: index, closedBy: 'link' }
     }
     // The text of a link has no link of its own: an address is text there.
-    const address = !isInLink && /[<h]/i.test(character) ? readAddress(text, index) : undefined
+    const address = !isInLink && /[<fh]/i.test(character) ? readAddress(text, index) : undefined
+    const wwwAddress = !isInLink && /w/i.test(character) ? readWwwAddress(text, index) : undefined
     if (address !== undefined) {
       flushLiteral()
       inlines.push({ kind: 'url', value: address.url })
       index += address.length
+    } else if (wwwAddress !== undefined) {
+      // A link with the address GitHub would give it.
+      flushLiteral()
+      inlines.push({
+        kind: 'link',
+        content: [{ kind: 'text', value: wwwAddress }],
+        url: `https://${wwwAddress}`,
+      })
+      index += wwwAddress.length
     } else if (character === '`') {
       let end = index
       while (text.charAt(end) === '`') {
@@ -334,7 +375,13 @@ const readInlineFrom = (
     } else if (
       !isInBold &&
       text.startsWith('**', index) &&
-      canOpenBold(text, index, !isInLink && readAddress(text, index + 2) !== undefined)
+      canOpenBold(
+        text,
+        index,
+        !isInLink &&
+          (readAddress(text, index + 2) !== undefined ||
+            readWwwAddress(text, index + 2) !== undefined)
+      )
     ) {
       const bold = readInlineFrom(text, index + 2, true, isInLink)
       if (bold.closedBy === 'bold' && bold.inlines.length > 0) {
@@ -408,7 +455,7 @@ const LOOKALIKES: { pattern: RegExp; describe: (found: string) => string }[] = [
   },
   {
     pattern:
-      /(?<![\p{L}\p{N}*])\*[^\s*][^*]*\*(?![\p{L}\p{N}*])|(?<![\p{L}\p{N}_])_[^\s_][^_]*_(?![\p{L}\p{N}_])/u,
+      /(?<![\p{L}\p{N}*\\])\*[^\s*][^*]*\*(?![\p{L}\p{N}*])|(?<![\p{L}\p{N}_\\])_[^\s_][^_]*_(?![\p{L}\p{N}_])/u,
     describe: (found) => `italics (${found}): the notes have none, and the marks will show`,
   },
   { pattern: /<!--/, describe: () => 'an HTML comment ("<!--"): it will show, as text' },
@@ -418,27 +465,37 @@ const LOOKALIKES: { pattern: RegExp; describe: (found: string) => string }[] = [
   },
   { pattern: /^>/, describe: () => 'a quote (">"): the notes have none, and the mark will show' },
   {
+    pattern: /^\[[ x]\]\s/i,
+    describe: () => 'a box to tick ("[ ]"): the notes have none, and it will show as text',
+  },
+  {
+    pattern: /&(?:#\d+|#x[\da-f]+|[a-z][\da-z]*);/i,
+    describe: (found) =>
+      `a character written as HTML writes it (${found}): it will show as it is typed, write the character itself`,
+  },
+  {
     pattern: /^\d+[.)](?=\s)/,
     describe: (found) =>
       `a number and a mark at the start of the line (${found}): the notes have no numbered list, and it is written as text`,
   },
   {
     pattern: /!\[[^\]]*\]\(/,
-    describe: () => 'an image ("![…](…)"): the notes have none, and it will show as it is typed',
+    describe: () =>
+      'an image ("![…](…)"): the notes have none, and it will show as text, with its address as a link',
   },
   {
     pattern: /\[\^[^\]\s]+\]/,
     describe: (found) => `a footnote (${found}): the notes have none, and it will show as text`,
   },
   {
-    pattern: /\[[^\]]+\]\[[^\]]*\]|^\[[^\]]+\]:/,
+    pattern: /\[[^\]]+\]\[[^\]]*\]|^\[(?!\^)[^\]]+\]:/,
     describe: (found) =>
       `a link by reference (${found}): it will show as text, write it [text](https://…)`,
   },
   {
     pattern: /(?<!!)\[[^\]]+\]\((?!https?:\/\/)[^\s)\u{FFFC}]*\)/u,
     describe: (found) =>
-      `a link without a full address (${found}): it will show as text, since only an address that starts with "https://" leads to the same place from the changelog and from the release`,
+      `a link without a full address (${found}): it will show as text. Write the address in full, starting with "https://": only that leads to the same place from the changelog and from the release`,
   },
   {
     pattern: /~~\S[^~]*~~/,
@@ -463,7 +520,8 @@ export const findLookalikes = (line: string): string[] => {
   const text = collectText(readInline(line))
   return LOOKALIKES.flatMap(({ pattern, describe }) => {
     const found = pattern.exec(text)?.[0]
-    return found === undefined ? [] : describe(found)
+    // Where the text had code or an address, the notice has an ellipsis.
+    return found === undefined ? [] : describe(found.replaceAll(String.fromCodePoint(0xff_fc), '…'))
   })
 }
 
@@ -527,7 +585,10 @@ const renderInlineCode = (code: string): string => {
     length++
   }
   const marks = '`'.repeat(length)
-  const padding = code.startsWith('`') || code.endsWith('`') ? ' ' : ''
+  // A space on each side, which Markdown takes out: where the code starts or ends with a
+  // backtick, and where it has a space of its own on both sides.
+  const hasSpaces = code.startsWith(' ') && code.endsWith(' ') && code.trim() !== ''
+  const padding = hasSpaces || code.startsWith('`') || code.endsWith('`') ? ' ' : ''
   return `${marks}${padding}${code}${padding}${marks}`
 }
 
@@ -561,7 +622,9 @@ const renderInlines = (inlines: Inline[], isAtLineStart: boolean): string => {
         break
       }
       case 'link': {
-        rendered += `[${renderInlines(inline.content, false)}](${inline.url})`
+        // An address that has brackets is written between angle brackets, as prettier has it.
+        const address = /[()]/.test(inline.url) ? `<${inline.url}>` : inline.url
+        rendered += `[${renderInlines(inline.content, false)}](${address})`
         break
       }
     }
