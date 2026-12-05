@@ -525,8 +525,8 @@ export const release = (options: ReleaseOptions): string => {
       // Nothing to correct: what the notes have that is not written as whoever wrote them may
       // expect, said where the entry is shown.
       log(
-        '   ℹ️  Written as text, not as Markdown (the text of the notes has inline code, ' +
-          'bold text and links, and nothing else):\n' +
+        '   ℹ️  Check that this is what you mean (the text of the notes has inline code, ' +
+          'bold text and links, and nothing else of Markdown):\n' +
           notesReading.notices
             .map((notice) => `      - line ${String(notice.lineNumber ?? 0)}: ${notice.message}`)
             .join('\n') +

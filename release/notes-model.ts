@@ -254,7 +254,8 @@ const findClosingBackticks = (text: string, start: number, length: number): numb
  */
 const cleanInlineCode = (code: string): string => {
   const line = code.replaceAll(/[\t ]*\n[\t ]*/g, ' ')
-  return line.startsWith(' ') && line.endsWith(' ') && line.trim() !== '' ? line.slice(1, -1) : line
+  // Only the ordinary space counts: a tab or a space of another kind is part of the code.
+  return line.startsWith(' ') && line.endsWith(' ') && /[^ ]/.test(line) ? line.slice(1, -1) : line
 }
 
 /**
@@ -458,6 +459,16 @@ const LOOKALIKES: { pattern: RegExp; describe: (found: string) => string }[] = [
       /(?<![\p{L}\p{N}*\\])\*[^\s*][^*]*\*(?![\p{L}\p{N}*])|(?<![\p{L}\p{N}_\\])_[^\s_][^_]*_(?![\p{L}\p{N}_])/u,
     describe: (found) => `italics (${found}): the notes have none, and the marks will show`,
   },
+  {
+    pattern: /(?<![\p{L}\p{N}_\\])__[^\s_]+\s[^_]*[^\s_]__(?![\p{L}\p{N}_])/u,
+    describe: (found) =>
+      `bold text written with underscores (${found}): the marks will show, write it between two asterisks on each side`,
+  },
+  {
+    pattern: /\[[^\]]+\]\([^\s)]*\s+["']/u,
+    describe: () =>
+      'a link with a title ([text](address "title")): the notes have none, and it will show as text. Leave the title out',
+  },
   { pattern: /<!--/, describe: () => 'an HTML comment ("<!--"): it will show, as text' },
   {
     pattern: /(?<![\p{L}\p{N}])<\/?[a-z][\w-]*(?:\s[^<>]*)?\/?>/iu,
@@ -466,7 +477,8 @@ const LOOKALIKES: { pattern: RegExp; describe: (found: string) => string }[] = [
   { pattern: /^>/, describe: () => 'a quote (">"): the notes have none, and the mark will show' },
   {
     pattern: /^\[[ x]\]\s/i,
-    describe: () => 'a box to tick ("[ ]"): the notes have none, and it will show as text',
+    describe: (found) =>
+      `a box to tick (${found.trim()}): the notes have none, and it will show as text`,
   },
   {
     pattern: /&(?:#\d+|#x[\da-f]+|[a-z][\da-z]*);/i,
@@ -490,7 +502,7 @@ const LOOKALIKES: { pattern: RegExp; describe: (found: string) => string }[] = [
   {
     pattern: /\[[^\]]+\]\[[^\]]*\]|^\[(?!\^)[^\]]+\]:/,
     describe: (found) =>
-      `a link by reference (${found}): it will show as text, write it [text](https://…)`,
+      `a link by reference (${found}): it will show as text. Write a link [text](https://…), and code in backticks`,
   },
   {
     pattern: /(?<!!)\[[^\]]+\]\((?!https?:\/\/)[^\s)\u{FFFC}]*\)/u,
@@ -587,7 +599,7 @@ const renderInlineCode = (code: string): string => {
   const marks = '`'.repeat(length)
   // A space on each side, which Markdown takes out: where the code starts or ends with a
   // backtick, and where it has a space of its own on both sides.
-  const hasSpaces = code.startsWith(' ') && code.endsWith(' ') && code.trim() !== ''
+  const hasSpaces = code.startsWith(' ') && code.endsWith(' ') && /[^ ]/.test(code)
   const padding = hasSpaces || code.startsWith('`') || code.endsWith('`') ? ' ' : ''
   return `${marks}${padding}${code}${padding}${marks}`
 }
@@ -602,11 +614,16 @@ const renderInlineCode = (code: string): string => {
  */
 const renderInlines = (inlines: Inline[], isAtLineStart: boolean): string => {
   let rendered = ''
-  for (const inline of inlines) {
+  for (const [index, inline] of inlines.entries()) {
     const isLineStart = rendered === '' ? isAtLineStart : rendered.endsWith('\n')
     switch (inline.kind) {
       case 'text': {
-        rendered += renderText(inline.value, isLineStart)
+        const text = renderText(inline.value, isLineStart)
+        // An exclamation mark right before a link would make an image of it.
+        rendered +=
+          text.endsWith('!') && inlines.at(index + 1)?.kind === 'link'
+            ? String.raw`${text.slice(0, -1)}\!`
+            : text
         break
       }
       case 'code': {
@@ -712,7 +729,10 @@ export const renderNotes = (notes: Notes): string =>
   notes.sections
     .map((section) =>
       [
-        ...(section.title === '' ? [] : [`### ${renderText(section.title, false)}`, '']),
+        // A title is text like that of an item: an address in it is a link there too.
+        ...(section.title === ''
+          ? []
+          : [`### ${renderInlines(readInline(section.title), false)}`, '']),
         ...renderItems(section.items),
       ].join('\n')
     )

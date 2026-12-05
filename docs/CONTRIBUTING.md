@@ -205,8 +205,11 @@ Three things about the command are there to prevent mistakes:
   The dry run shows the entry as it will be written, in one form whatever the notes look
   like (blank lines, indentation, the marks of code blocks). Under it, it lists what the
   notes have that reads as Markdown and is written as text: italics, a quote, an HTML tag or
-  comment, an image, a footnote, a link by reference or without a full address, struck
-  text, asterisks that close no bold text, a backslash before punctuation. Nothing there
+  comment, an image, a footnote, a link by reference, with a title or without a full
+  address, struck text, bold text written with underscores, asterisks that close no bold
+  text, a box to tick, a character written as HTML writes it (`&mdash;`), a backslash before
+  punctuation; and a line that starts with `- ` right under text that does not end a
+  sentence, which is read as an item and may be the rest of that sentence. Nothing there
   stops the release: it is for whoever wrote the notes to check that it is what they
   mean. What the model cannot decide is what
   GitHub does after it has rendered the page: it shows `:name:` as an emoji when it knows the

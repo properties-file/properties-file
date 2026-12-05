@@ -254,6 +254,13 @@ describe('release notes', () => {
     ).toBe('### Features\n\n- Add `a_b`, **really**.\n  More.\n\n### Bug Fixes\n\n- One.')
     // Without rules of the repository, items can be under no heading.
     expect(writeNotes('- One.\n- Two.')).toBe('- One.\n- Two.')
+    // The title of a section is text like that of an item, and says something.
+    expect(writeNotes('### Fixes for www.a.com/<b> and `code`\n\n- One.')).toBe(
+      `### Fixes for [www.a.com/](https://www.a.com/)${String.raw`\<b>`} and \`code\`\n\n- One.`
+    )
+    expect(() => writeNotes('### #\n\n- One.')).toThrow(
+      'The only headings the notes can have are "### Title", written exactly so.'
+    )
   })
 
   it('show as it is typed everything that is not code, bold text or a link', () => {
@@ -345,6 +352,13 @@ describe('release notes', () => {
         '(www.b.co/x_y), **www.c.co** and xwww.e.co/<b>',
         String.raw`([www.b.co/x_y](https://www.b.co/x_y)), **[www.c.co](https://www.c.co)** and xwww.e.co/\<b>`,
       ],
+      // An exclamation mark before the link the release writes would make an image of it.
+      [
+        'Wow!www.example.com is fixed.',
+        String.raw`Wow\![www.example.com](https://www.example.com) is fixed.`,
+      ],
+      // In code, only the ordinary space is one: a tab between two of them is the code.
+      ['The separator ` \t ` is kept.', 'The separator `\t` is kept.'],
       // An address is written as a link to itself: GitHub makes one of it in any case.
       [
         '<https://example.com/a> is https://example.com/a_b?x=1&y=2.',
@@ -402,9 +416,21 @@ describe('release notes', () => {
         { version: '1.2.4', level: undefined }
       ).notices.map((notice) => `${String(notice.lineNumber)}: ${notice.message}`)
     ).toStrictEqual([
-      '1: a link by reference ([the … one][ref]): it will show as text, write it [text](https://…)',
+      '1: a link by reference ([the … one][ref]): it will show as text. Write a link [text](https://…), and code in backticks',
       String.raw`1: a backslash (\_): it will show, since nothing needs one. Put it in backticks if it is code`,
       '2: an item under the one above ("- " at the start of a line that follows text): if it is the rest of a sentence, break the line at another word',
+    ])
+    expect(
+      readNotes(
+        '- [x] A box, &mdash; a [link](https://example.com/a "with a title") and __two words__, not __proto__.',
+        undefined,
+        { version: '1.2.4', level: undefined }
+      ).notices.map((notice) => notice.message)
+    ).toStrictEqual([
+      'bold text written with underscores (__two words__): the marks will show, write it between two asterisks on each side',
+      'a link with a title ([text](address "title")): the notes have none, and it will show as text. Leave the title out',
+      'a box to tick ([x]): the notes have none, and it will show as text',
+      'a character written as HTML writes it (&mdash;): it will show as it is typed, write the character itself',
     ])
     expect(
       notices.map((notice) => `${String(notice.lineNumber)}: ${notice.message}`)
@@ -417,7 +443,7 @@ describe('release notes', () => {
       '4: a link without a full address ([guide](docs/guide.md)): it will show as text. Write the address in full, starting with "https://": only that leads to the same place from the changelog and from the release',
       '5: two asterisks that open or close no bold text ("**"): they will show',
       '5: an image ("![…](…)"): the notes have none, and it will show as text, with its address as a link',
-      '5: a link by reference ([a][b]): it will show as text, write it [text](https://…)',
+      '5: a link by reference ([a][b]): it will show as text. Write a link [text](https://…), and code in backticks',
       '5: struck text (~~gone~~): the notes have none, and the marks will show',
     ])
   })
@@ -457,7 +483,7 @@ describe('release notes', () => {
     for (const [notes, problem] of [
       [
         '- a\n  - b\n  c',
-        '3: This line follows the text of an item it is not indented under. Indent it like that text to continue it, or leave a blank line before it to make it a paragraph of the item above.',
+        '3: This line follows the text of an item it is not indented under. Indent it like that text to continue it, or leave a blank line before it to make it a paragraph of the item it is indented under.',
       ],
       [
         `- a\n${nonBreakingSpace}${nonBreakingSpace}- b`,
@@ -2376,7 +2402,11 @@ describe('release notes rules', () => {
       `1: A heading needs a space after its "#" marks. ${ALLOWED_HEADINGS}.${HEADING_HINT}`,
     ])
     expect(problemsOf('### Bug Fixes\n\n- One.\n  # Two')).toStrictEqual([
-      `4: This line reads as a heading, and a heading starts at the beginning of its line. ${ALLOWED_HEADINGS}.${HEADING_ADVICE}`,
+      `4: This line reads as a heading, inside an item. ${ALLOWED_HEADINGS}, at the beginning of their line: write this line as text, without its "#" marks, or remove it.`,
+    ])
+    // The item goes on after such a line: nothing else is said.
+    expect(problemsOf('### Bug Fixes\n\n- One.\n  #### Details\n  More.')).toStrictEqual([
+      `4: This line reads as a heading, inside an item. ${ALLOWED_HEADINGS}, at the beginning of their line: write this line as text, without its "#" marks, or remove it.`,
     ])
     // A title with a line under it is not a heading: it is text that is in no section.
     expect(problemsOf('Bug Fixes\n---------\n\n- One.\n\nOther\n=====\n\n- Two.')).toStrictEqual([
@@ -2471,7 +2501,8 @@ describe('release notes rules', () => {
     ).toStrictEqual([
       `1: ${BEFORE_SECTIONS}`,
       `6: ${NOT_AN_ITEM_FIRST}`,
-      `9: ${OTHER_MARKER}`,
+      // Right under the text of an item, the line may be the rest of it.
+      '9: This line starts with the mark of another kind of list ("*", "+", "1."). If it is an item, it starts with "- ". If it is the rest of the sentence above, indent it like that sentence, and break the line at another word: a line of text does not start with the mark of a list.',
       `10: ${OTHER_MARKER}`,
       `11: ${OTHER_MARKER}`,
       `12: ${UNDERLINE}`,
@@ -2481,7 +2512,7 @@ describe('release notes rules', () => {
       `15: ${UNDERLINE}`,
       // What follows "- " is the text of an item, whatever it starts with. A line right
       // under an item it is not indented under could be read as the rest of it.
-      '18: This line follows the text of an item it is not indented under. Indent it like that text to continue it, or leave a blank line before it to make it a paragraph of the item above.',
+      '18: This line follows the text of an item it is not indented under. Indent it like that text to continue it, or leave a blank line before it to make it a paragraph of the item it is indented under.',
     ])
     // A "#" that Markdown does not read as a heading is the text of its item.
     expect(

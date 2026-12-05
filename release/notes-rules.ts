@@ -261,7 +261,10 @@ const readFreeFormRules = (lines: string[]): NotesRules => ({
     ...new Set(
       lines.flatMap((line) => {
         const title = /^###\s+(?<title>\S.*)$/.exec(line)?.groups?.title
-        return title === undefined ? [] : title.replace(REGEX_HEADING_CLOSING, '').trim()
+        // A title says something: one made of marks only would be none once written.
+        return title === undefined || !/[\p{L}\p{N}]/u.test(title)
+          ? []
+          : title.replace(REGEX_HEADING_CLOSING, '').trim()
       })
     ),
   ],
@@ -761,6 +764,8 @@ export const readNotes = (
    * @param items - The items of the section the line is in.
    */
   const readSectionLine = (lineNumber: number, line: string, items: Item[]): void => {
+    // Whether the line comes right under the text of an item: it may be the rest of it.
+    const isAfterText = openText !== undefined
     openItems.length = 0
     openText = undefined
     if (REGEX_UNDERLINE.test(line)) {
@@ -776,7 +781,12 @@ export const readNotes = (
       addFormProblem(
         lineNumber,
         line,
-        'An item starts with "- ": the other list markers ("*", "+", "1.") are not used.'
+        isAfterText
+          ? 'This line starts with the mark of another kind of list ("*", "+", "1."). If it ' +
+              'is an item, it starts with "- ". If it is the rest of the sentence above, ' +
+              'indent it like that sentence, and break the line at another word: a line of ' +
+              'text does not start with the mark of a list.'
+          : 'An item starts with "- ": the other list markers ("*", "+", "1.") are not used.'
       )
       // What the item says is checked in the same run as its marker.
       if (
@@ -804,8 +814,8 @@ export const readNotes = (
         lineNumber,
         line,
         'This line is a row of a table, and the notes have no table. Write each row of ' +
-          'values as an item ("- name: value"), and leave out the row of titles and the line ' +
-          'of marks under it.'
+          'values as an item that says what they are ("- name: 3.1 kB before, 2.9 kB now"), ' +
+          'and leave out the row of titles and the line of marks under it.'
       )
     } else {
       addFormProblem(
@@ -917,7 +927,7 @@ export const readNotes = (
           line,
           'This line follows the text of an item it is not indented under. Indent it like ' +
             'that text to continue it, or leave a blank line before it to make it a ' +
-            'paragraph of the item above.'
+            'paragraph of the item it is indented under.'
         )
       } else {
         addNotices(lineNumber, line, content)
@@ -1053,6 +1063,15 @@ export const readNotes = (
     }
 
     const heading = REGEX_HEADING.exec(line)?.groups
+    if (heading !== undefined && heading.indentation !== '' && openItems.length > 0) {
+      // Under an item: the item goes on after it, and the line starts no section.
+      addFormProblem(
+        lineNumber,
+        line,
+        `This line reads as a heading, inside an item. ${allowedHeadings}, at the beginning of their line: write this line as text, without its "#" marks, or remove it.`
+      )
+      continue
+    }
     if (heading !== undefined || REGEX_HEADING_WITHOUT_SPACE.test(line)) {
       checkHeading(lineNumber, line, heading)
       continue

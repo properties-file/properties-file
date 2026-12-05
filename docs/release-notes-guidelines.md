@@ -85,7 +85,9 @@ Format:
   options, types and files still go in backticks: that is how code reads best.
 - Lines are indented with ordinary spaces: text copied from a web page can come with other
   ones, which are refused. A line of text does not start with `- `, `* ` or `+ `, which
-  would make an item of it: break the line at another word.
+  would make an item of it: break the line at another word. A line that continues an item
+  is indented like the text of that item; right under an item of its own, it either
+  continues that one (indented like it) or comes after a blank line.
 - A code block goes under its item, between two lines of marks (` ``` `), the first one
   with the name of the language or nothing. Each line of the code is indented at least as
   much as the line that opens the block. The code is written as it is. Code that is only
