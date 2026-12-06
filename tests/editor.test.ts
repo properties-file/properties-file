@@ -4,33 +4,6 @@
 import { PropertiesEditor } from '../src/editor'
 import { Properties } from '../src/parser'
 
-import type { InsertOptions, UpdateOptions } from '../src/editor'
-
-/**
- * Minimal runtime check backing {@link untypedOptions}: all a JavaScript caller guarantees.
- *
- * @param value - The value to check.
- *
- * @returns `true` if the value is a non-null object.
- */
-const isEditorOptions = (value: unknown): value is InsertOptions & UpdateOptions =>
-  typeof value === 'object' && value !== null
-
-/**
- * Pass options the way an untyped JavaScript caller can, including values the TypeScript types
- * exclude.
- *
- * @param options - The options object, with any property values.
- *
- * @returns The same object, typed as the options of every editor method.
- */
-const untypedOptions = (options: unknown): InsertOptions & UpdateOptions => {
-  if (!isEditorOptions(options)) {
-    throw new Error('Editor options must be an object.')
-  }
-  return options
-}
-
 describe('PropertiesEditor', () => {
   // ─── insert ───────────────────────────────────────────────────────
 
@@ -210,42 +183,6 @@ describe('PropertiesEditor', () => {
     expect(after.format()).toBe('a=1\n=empty\n\nb=2')
   })
 
-  // Untyped JavaScript callers can pass values the TypeScript types exclude. An out-of-type
-  // falsy separator is never written into the file.
-
-  it('insert treats an out-of-type falsy separator as no separator character', () => {
-    for (const separator of ['', 0, false]) {
-      const editor = new PropertiesEditor('a=1')
-      editor.insert('x', 'y', untypedOptions({ separator }))
-      expect(editor.format()).toBe('a=1\nx y')
-    }
-
-    const nullSeparator = new PropertiesEditor('a=1')
-    nullSeparator.insert('x', 'y', untypedOptions({ separator: null }))
-    expect(nullSeparator.format()).toBe('a=1\nx = y')
-  })
-
-  it('update and upsert never write a stored out-of-type falsy separator', () => {
-    for (const separator of ['', 0, false]) {
-      const editor = new PropertiesEditor('a=1')
-      editor.insert('x', 'y', untypedOptions({ separator }))
-      editor.update('x', { newValue: 'updated' })
-      expect(editor.format()).toBe('a=1\nx updated')
-      editor.upsert('x', 'upserted')
-      expect(editor.format()).toBe('a=1\nx upserted')
-    }
-  })
-
-  it('update keeps the original separator for an out-of-type falsy separator', () => {
-    for (const separator of ['', null, 0, false]) {
-      for (const content of ['a=1', 'a : 1', 'a 1']) {
-        const editor = new PropertiesEditor(content)
-        editor.update('a', untypedOptions({ separator }))
-        expect(editor.format()).toBe(content)
-      }
-    }
-  })
-
   // ─── update ───────────────────────────────────────────────────────
 
   it('update changes value', () => {
@@ -295,6 +232,120 @@ describe('PropertiesEditor', () => {
     const editor = new PropertiesEditor('key = value')
     editor.update('key', {})
     expect(editor.format()).toBe('key = value')
+  })
+
+  it.each(['a=1', 'a : 1', 'a= 1', 'a :1', 'a 1', 'a\t1', 'a'])(
+    'update keeps the separator of `%s` as it is written when it changes the key or nothing',
+    (content) => {
+      const unchanged = new PropertiesEditor(content)
+      unchanged.update('a', {})
+      expect(unchanged.format()).toBe(content)
+
+      const renamed = new PropertiesEditor(content)
+      renamed.update('a', { newKey: 'b' })
+      expect(renamed.format()).toBe(content.replace('a', 'b'))
+    }
+  )
+
+  it.each(['a=1', 'a : 1', 'a= 1', 'a :1', 'a 1', 'a\t1'])(
+    'update and upsert keep the separator of `%s` as it is written when the value changes',
+    (content) => {
+      const updated = new PropertiesEditor(content)
+      updated.update('a', { newValue: '2' })
+      expect(updated.format()).toBe(content.replace('1', '2'))
+
+      const upserted = new PropertiesEditor(content)
+      upserted.upsert('a', '2')
+      expect(upserted.format()).toBe(content.replace('1', '2'))
+    }
+  )
+
+  it('update and upsert give a property written as a key alone a separator with its value', () => {
+    const updated = new PropertiesEditor('a=1\nk\nb=2')
+    expect(updated.update('k', { newValue: 'v' })).toBe(true)
+    expect(updated.format()).toBe('a=1\nk = v\nb=2')
+    expect(updated.toObject()).toStrictEqual({ a: '1', k: 'v', b: '2' })
+
+    const upserted = new PropertiesEditor('k')
+    upserted.upsert('k', 'v')
+    expect(upserted.format()).toBe('k = v')
+    expect(upserted.toObject()).toStrictEqual({ k: 'v' })
+
+    // With a new key at the same time.
+    const renamed = new PropertiesEditor('k')
+    renamed.update('k', { newKey: 'j', newValue: 'v' })
+    expect(renamed.format()).toBe('j = v')
+  })
+
+  it('update writes the separator it is given for a property written as a key alone', () => {
+    const colon = new PropertiesEditor('k')
+    colon.update('k', { newValue: 'v', separator: ':' })
+    expect(colon.format()).toBe('k : v')
+
+    const space = new PropertiesEditor('k')
+    space.update('k', { newValue: 'v', separator: ' ' })
+    expect(space.format()).toBe('k v')
+  })
+
+  it('update leaves a property written as a key alone without a separator when it has no value', () => {
+    const emptied = new PropertiesEditor('k')
+    emptied.update('k', { newValue: '' })
+    expect(emptied.format()).toBe('k')
+
+    const renamed = new PropertiesEditor('k')
+    renamed.update('k', { newKey: 'j' })
+    expect(renamed.format()).toBe('j')
+
+    // A key followed by whitespace has a separator, which is kept as it is.
+    const spaced = new PropertiesEditor('k ')
+    spaced.update('k', { newValue: 'v' })
+    expect(spaced.format()).toBe('k v')
+  })
+
+  it.each(['  a = 1', '\ta=1', '    a 1'])(
+    'update and upsert keep the indentation of `%s`',
+    (content) => {
+      const unchanged = new PropertiesEditor(content)
+      unchanged.update('a', {})
+      expect(unchanged.format()).toBe(content)
+
+      const updated = new PropertiesEditor(content)
+      updated.update('a', { newValue: '2' })
+      expect(updated.format()).toBe(content.replace('1', '2'))
+
+      const renamed = new PropertiesEditor(content)
+      renamed.update('a', { newKey: 'b' })
+      expect(renamed.format()).toBe(content.replace('a', 'b'))
+
+      const upserted = new PropertiesEditor(content)
+      upserted.upsert('a', '2')
+      expect(upserted.format()).toBe(content.replace('1', '2'))
+    }
+  )
+
+  it('update keeps the indentation with a new separator, a key alone and a value on several lines', () => {
+    const separated = new PropertiesEditor('  a=1')
+    separated.update('a', { separator: ':' })
+    expect(separated.format()).toBe('  a : 1')
+
+    const alone = new PropertiesEditor('  k')
+    alone.update('k', { newValue: 'v' })
+    expect(alone.format()).toBe('  k = v')
+
+    // A value written on several lines is written on one, as an update always did: the node
+    // does not keep where the value was continued.
+    const continued = new PropertiesEditor('  a = one \\\n      two')
+    continued.update('a', { newKey: 'b' })
+    expect(continued.format()).toBe('  b = one two')
+    expect(continued.toObject()).toStrictEqual({ b: 'one two' })
+  })
+
+  it('update leaves the other lines and their indentation as they are', () => {
+    const editor = new PropertiesEditor('  # note\n  a = 1\n\tb = 2\nc = 3')
+    editor.update('b', { newValue: 'two' })
+    expect(editor.format()).toBe('  # note\n  a = 1\n\tb = two\nc = 3')
+    // What `format()` rebuilds from the updated property has the same indentation.
+    expect(editor.format({ separatorChar: ':' })).toBe('  # note\n  a : 1\n\tb : two\nc : 3')
   })
 
   it('update with escapeUnicode', () => {

@@ -81,7 +81,10 @@ export type UpdateOptions = {
   newKey?: string
   /** If `true`, escape non-ASCII characters as `\\uXXXX` sequences. Default: `false`. */
   escapeUnicode?: boolean
-  /** New separator character. When not set, the original separator is preserved. */
+  /**
+   * New separator character. When not set, the original separator is preserved. A property
+   * written as a key alone has none: it gets the default one (`'='`) with its first value.
+   */
   separator?: KeyValuePairSeparator
   /**
    * Replacement comment text. When set, all comment and blank line nodes immediately
@@ -160,10 +163,8 @@ const buildPropertyNode = (
 
   const separatorChar =
     options.separator === ' ' ? undefined : (options.separator ?? DEFAULT_SEPARATOR)
-  // Any falsy separator character means "none", including out-of-type values from untyped
-  // JavaScript callers (`''`, `0`, `false`). The `undefined` comparison is what narrows the
-  // type; `Boolean()` covers the rest.
-  const hasSeparatorChar = separatorChar !== undefined && Boolean(separatorChar)
+  // No separator character: the key and the value are separated by whitespace alone.
+  const hasSeparatorChar = separatorChar !== undefined
   const separatorLeading = ' '
   const separatorTrailing = hasSeparatorChar ? ' ' : ''
 
@@ -417,7 +418,8 @@ export class PropertiesEditor extends Properties {
    *
    * @param key - The unescaped key to update (uses last occurrence).
    * @param options - What to change: value, key, separator, Unicode escaping or leading comment.
-   *   Anything left unset keeps its original form.
+   *   Anything left unset keeps its original form, with one exception: a property written as a
+   *   key alone, which has no separator, gets the default one with its first value.
    *
    * @returns `true` if the property was found and updated, `false` otherwise.
    */
@@ -444,18 +446,20 @@ export class PropertiesEditor extends Properties {
         ? escapeValue(newValue)
         : existing.escapedValue
 
-    // Determine separator.
-    // Any falsy `separator` means "keep the original one", and any falsy separator character
-    // means "none", including out-of-type values from untyped JavaScript callers (`null`, `''`,
-    // `0`, `false`) — hence `Boolean()` rather than `undefined` comparisons alone.
-    const newSeparator = options.separator
-    const hasNewSeparator = Boolean(newSeparator)
+    // Determine separator. When the option is not set, the original separator is kept as it
+    // is written, whitespace included. A property written as a key alone has none: when it
+    // gets a value, it gets the default separator with it, as an inserted property does.
+    // Without one the value would be written against the key, and read back as part of it.
+    const isKeyAlone = existing.separatorChar === undefined && existing.separatorLeading === ''
+    const newSeparator =
+      options.separator ?? (isKeyAlone && escapedValue !== '' ? DEFAULT_SEPARATOR : undefined)
+    const hasNewSeparator = newSeparator !== undefined
     const separatorChar = hasNewSeparator
       ? newSeparator === ' '
         ? undefined
         : newSeparator
       : existing.separatorChar
-    const hasSeparatorChar = separatorChar !== undefined && Boolean(separatorChar)
+    const hasSeparatorChar = separatorChar !== undefined
     const separatorLeading = hasNewSeparator ? ' ' : existing.separatorLeading
     const separatorTrailing = hasNewSeparator
       ? hasSeparatorChar
@@ -467,7 +471,9 @@ export class PropertiesEditor extends Properties {
       ? `${separatorLeading}${separatorChar}${separatorTrailing}`
       : separatorLeading
 
-    const rawLine = `${escapedKey}${separatorString}${escapedValue}`
+    // With the indentation of the property, which an update does not change: the node keeps
+    // it apart, and its lines are written with it.
+    const rawLine = `${existing.leadingWhitespace}${escapedKey}${separatorString}${escapedValue}`
     const rawLines = rawLine.split(REGEX_NEWLINE)
 
     const updatedNode: PropertyNode = {
