@@ -52,14 +52,21 @@ Check the published files, not the commit messages:
 lists in `exports`. Code that none of them exposes has no level of its own: a change to it
 counts for what it changes there, and for nothing when it changes nothing there.
 
-A public type that no longer returns a value is a major version when code written for the
-old type stops compiling. TypeScript refuses a comparison with a given string, number or
-boolean that a type excludes (`'!'` once `'#' | '!'` is `'#'`, or the `type` of a node that
-is no longer returned); it accepts one with `undefined` or `null`. Code that stops compiling
-only because a variable took its type from a result (`let value = get(); value = undefined`)
-does not count. Otherwise, it is a patch when the published version never returned that
-value (the type was wider than what the code did); when it did, the change of behaviour
-decides the level.
+For a change to a public type, the test is the code of users: what compiled with the
+published types must still compile. A type accepts what users give the package and returns
+what the package gives them; one that goes both ways (a node, which the package returns and
+users can build) is judged both ways, and the higher level applies.
+
+- Accepting less or returning more is a major version: a value that is no longer accepted,
+  a new required property on what users build, a new value in a result that their code
+  handles case by case.
+- Returning less is a major version too: code written for the value that is gone can stop
+  compiling. `undefined` and `null` are the exception, because the code that checks for
+  them still compiles: a result that loses one of them is a patch when the published
+  version never returned it, and when it did, the change of behaviour decides the level.
+
+Code that stops compiling only because a variable took its type from a result
+(`let value = get(); value = undefined`) does not count.
 
 The changes decide which level they call for; what was asked for does not, and the level
 that is released differs from it only as the two points below say. When you were asked for a
