@@ -91,8 +91,8 @@ description of its GitHub release.
   of the package: what happens for a value they exclude was never promised, and can change in
   any release. That it changed is no red flag either. What is one is code, a test or a comment
   written for such values, whether or not it changes what happens (the first of section 4).
-  When the types themselves change, none of this applies: that is a change like any other,
-  with the level section 2 gives it.
+  A value that only one of the two accepts is not such a value: what changes for it is a
+  change like any other, with the level section 2 gives it.
 - **Leave out** commit hashes, pull request numbers, internal names, and anything about
   tests, tooling or dependencies that does not change the package.
 
@@ -175,7 +175,7 @@ that one reads as an improvement.
 - **A fix for users that you cannot show**: a commit that is meant to change something for
   the users of the package (section 1 lists what that can be), whatever its type and whichever
   files it changes, and for which you found nothing that changes for a user who stays within
-  the types. A commit that is not meant to change anything for them is not one of these: it
+  the new types. A commit that is not meant to change anything for them is not one of these: it
   corrects a comment, the documentation, a test, the tooling or the CI, and changes nothing of
   what the package does. Neither is a fix you could not check, because it is for a runtime or
   a tool you could not run: that one is something you could not verify (the last item of this
