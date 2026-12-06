@@ -328,6 +328,28 @@ const editorScenarios: EditorScenario[] = [
       { method: 'insert', args: ['inserted.after', 'Y', { referenceKey: '' }] },
     ],
   },
+  // A property written as a key alone has no separator: it gets one with its first value.
+  {
+    id: 'editor-update-key-alone',
+    kind: 'editor',
+    input: 'first=1\nalone\nother\nlast=2',
+    ops: [
+      { method: 'upsert', args: ['alone', 'now with a value'] },
+      { method: 'update', args: ['other', { newValue: 'too', newKey: 'renamed' }] },
+    ],
+  },
+  // An update keeps the indentation of the property it rewrites.
+  {
+    id: 'editor-update-indented',
+    kind: 'editor',
+    input: '  spaces = 1\n\ttab : 2\n    alone\nplain=3',
+    ops: [
+      { method: 'update', args: ['spaces', { newValue: 'one' }] },
+      { method: 'upsert', args: ['tab', 'two'] },
+      { method: 'update', args: ['alone', { newValue: 'now with a value' }] },
+      { method: 'update', args: ['plain', { newKey: 'renamed' }] },
+    ],
+  },
 ]
 
 // ---------------------------------------------------------------------------
