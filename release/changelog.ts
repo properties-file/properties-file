@@ -1,0 +1,255 @@
+/**
+ * The pure parts of the release flow: version arithmetic, and reading and writing
+ * `CHANGELOG.md` entries. Nothing here touches the file system, git or the network (see
+ * ./release.ts for the steps that do), so all of it is unit-tested directly.
+ */
+
+/** Matches a release version: `major.minor.patch`, digits only, without leading zeros. */
+const REGEX_RELEASE_VERSION = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/
+
+/**
+ * Matches the heading of any version entry in `CHANGELOG.md`: a level 1 or 2 heading that
+ * starts with a version as a link (`# [1.0.0](…)`, `## [1.0.1](…)`, `## [1.0.2 — 1.0.9](…)`).
+ * Nothing else is taken for one, such as a `# [section]` line in a `.properties` example.
+ */
+const REGEX_VERSION_HEADING = /^#{1,2} \[\d+\.\d+\.\d[^\]]*\]\(/
+
+/** The character some editors put at the start of a file, which is not part of its text. */
+export const BYTE_ORDER_MARK = String.fromCodePoint(0xfe_ff)
+
+/** Matches the compare link of a version entry heading, capturing its URL and its tag range. */
+const REGEX_COMPARE_LINK = /\]\((?<url>[^()\s]+\/compare\/(?<range>[^()\s/]+))\)/
+
+/** What a changelog entry is rendered from. */
+export type ChangelogEntryInput = {
+  /** The version being released. */
+  version: string
+  /** The version released before it, which the compare link starts from. */
+  previousVersion: string
+  /** The release date (`YYYY-MM-DD`). */
+  date: string
+  /** The repository's web URL (see {@link getRepositoryUrl}). */
+  repositoryUrl: string
+  /** The release notes, as the Markdown written from their model (see ./notes-model.ts). */
+  notes: string
+}
+
+/**
+ * Check whether a string is a version this flow can release: plain `major.minor.patch`.
+ * Pre-release and build suffixes are not supported.
+ *
+ * @param version - The version to check.
+ *
+ * @returns `true` if the version is a plain `major.minor.patch` version.
+ */
+export const isReleaseVersion = (version: string): boolean => REGEX_RELEASE_VERSION.test(version)
+
+/**
+ * Compare two release versions.
+ *
+ * @param first - A version accepted by {@link isReleaseVersion}.
+ * @param second - A version accepted by {@link isReleaseVersion}.
+ *
+ * @returns A negative number if `first` is lower than `second`, a positive number if it is
+ *   higher, and `0` if they are equal.
+ */
+export const compareVersions = (first: string, second: string): number => {
+  const firstParts = first.split('.').map(Number)
+  const secondParts = second.split('.').map(Number)
+  for (const [index, part] of firstParts.entries()) {
+    if (part !== secondParts[index]) {
+      return part - secondParts[index]
+    }
+  }
+  return 0
+}
+
+/**
+ * Resolve the version to release from what was asked for.
+ *
+ * @param currentVersion - The version in `package.json`.
+ * @param request - `major`, `minor`, `patch`, or an explicit `major.minor.patch` version.
+ *
+ * @returns The version to release.
+ *
+ * @throws If the current version or the request is not usable, or if an explicit version is
+ *   not higher than the current one.
+ */
+export const resolveNextVersion = (currentVersion: string, request: string): string => {
+  if (!isReleaseVersion(currentVersion)) {
+    throw new Error(
+      `🚨 the current version (${currentVersion}) is not a plain major.minor.patch version`
+    )
+  }
+  const [major, minor, patch] = currentVersion.split('.').map(Number)
+  if (request === 'major') {
+    return [major + 1, 0, 0].join('.')
+  }
+  if (request === 'minor') {
+    return [major, minor + 1, 0].join('.')
+  }
+  if (request === 'patch') {
+    return [major, minor, patch + 1].join('.')
+  }
+  if (!isReleaseVersion(request)) {
+    throw new Error(
+      `🚨 "${request}" is not "major", "minor", "patch" or a plain major.minor.patch version` +
+        (isReleaseVersion(request.replace(/^v/i, ''))
+          ? `: write it without its first letter, ${request.slice(1)}`
+          : '')
+    )
+  }
+  if (compareVersions(request, currentVersion) <= 0) {
+    throw new Error(`🚨 ${request} is not higher than the current version (${currentVersion})`)
+  }
+  return request
+}
+
+/**
+ * Get the repository's web URL from the `repository.url` of `package.json`.
+ *
+ * @param packageRepositoryUrl - The `repository.url` value (e.g. `git+https://…/name.git`).
+ *
+ * @returns The URL without its `git+` prefix and `.git` suffix.
+ *
+ * @throws If the URL is not an `https://github.com/` repository URL, which the compare link of
+ *   a changelog entry is built on.
+ */
+export const getRepositoryUrl = (packageRepositoryUrl: string): string => {
+  const repositoryUrl = packageRepositoryUrl.replace(/^git\+/, '').replace(/\.git$/, '')
+  if (!/^https:\/\/github\.com\/[^/\s]+\/[^/\s]+$/.test(repositoryUrl)) {
+    throw new Error(
+      `🚨 the package.json "repository.url" (${packageRepositoryUrl}) is not an ` +
+        `https://github.com/ repository URL`
+    )
+  }
+  return repositoryUrl
+}
+
+/**
+ * Put release notes in the form they are written in: Unix line endings, no blank line before
+ * or after.
+ *
+ * @param notes - The release notes, as they were given.
+ *
+ * @returns The notes to read.
+ */
+export const cleanReleaseNotes = (notes: string): string =>
+  (notes.startsWith(BYTE_ORDER_MARK) ? notes.slice(1) : notes)
+    // Every form of line ending, a lone `\r` included: prettier would take one for the line
+    // ending of the whole changelog, and rewrite every line of it.
+    .replaceAll(/\r\n?/g, '\n')
+    .replace(/^(?:[^\S\n]*\n)+/, '')
+    .trimEnd()
+
+/**
+ * Render the `CHANGELOG.md` entry of a release: a heading with the compare link and the date,
+ * then the release notes.
+ *
+ * @param input - The release the entry describes.
+ *
+ * @returns The entry, ending with a line break.
+ */
+export const renderChangelogEntry = (input: ChangelogEntryInput): string => {
+  const { version, previousVersion, date, repositoryUrl } = input
+  const compareUrl = `${repositoryUrl}/compare/v${previousVersion}...v${version}`
+  return `## [${version}](${compareUrl}) (${date})\n\n${input.notes}\n`
+}
+
+/**
+ * Find the headings of the version entries of a `CHANGELOG.md`.
+ *
+ * @param lines - The lines of `CHANGELOG.md`.
+ *
+ * @returns The index of each version entry heading, in file order.
+ */
+export const findVersionHeadings = (lines: string[]): number[] =>
+  lines.flatMap((line, index) => (REGEX_VERSION_HEADING.test(line) ? index : []))
+
+/**
+ * Check whether a `CHANGELOG.md` line is the heading of a given version's entry.
+ *
+ * @param line - The line to check.
+ * @param version - The version to look for.
+ *
+ * @returns `true` if the line is that version's heading.
+ */
+const isHeadingOfVersion = (line: string, version: string): boolean =>
+  line.startsWith(`# [${version}](`) || line.startsWith(`## [${version}](`)
+
+/**
+ * Add a release entry to a `CHANGELOG.md`, above the entries it already has.
+ *
+ * @param changelog - The current content of `CHANGELOG.md`.
+ * @param version - The version the entry is for.
+ * @param entry - The entry (see {@link renderChangelogEntry}).
+ *
+ * @returns The new content of `CHANGELOG.md`.
+ *
+ * @throws If the changelog already has an entry for that version.
+ */
+export const insertChangelogEntry = (changelog: string, version: string, entry: string): string => {
+  // Split on `\n` alone: with Windows line endings each line keeps its `\r`, so joining the
+  // lines back gives the original content.
+  const lines = changelog.split('\n')
+  const headingIndexes = findVersionHeadings(lines)
+  if (headingIndexes.some((index) => isHeadingOfVersion(lines[index], version))) {
+    throw new Error(`🚨 CHANGELOG.md already has an entry for version ${version}`)
+  }
+  if (headingIndexes.length === 0) {
+    return `${changelog.trimEnd()}\n\n${entry}`
+  }
+  const [firstHeadingIndex] = headingIndexes
+  return [...lines.slice(0, firstHeadingIndex), entry, ...lines.slice(firstHeadingIndex)].join('\n')
+}
+
+/**
+ * Read the entry of a version in a `CHANGELOG.md`.
+ *
+ * @param changelog - The content of `CHANGELOG.md`.
+ * @param version - The version whose entry to read.
+ *
+ * @returns The heading of the entry, and the notes under it: without blank lines before or
+ *   after, the first line keeping its indentation.
+ *
+ * @throws If the changelog has no entry for the version.
+ */
+const readEntry = (changelog: string, version: string): { heading: string; notes: string } => {
+  const lines = changelog.split(/\r?\n/)
+  const headingIndexes = findVersionHeadings(lines)
+  const headingIndex = headingIndexes.find((index) => isHeadingOfVersion(lines[index], version))
+  if (headingIndex === undefined) {
+    throw new Error(`🚨 CHANGELOG.md has no entry for version ${version}`)
+  }
+  const nextHeadingIndex = headingIndexes.find((index) => index > headingIndex) ?? lines.length
+  return {
+    heading: lines[headingIndex],
+    notes: lines
+      .slice(headingIndex + 1, nextHeadingIndex)
+      .join('\n')
+      .replace(/^(?:[^\S\n]*\n)+/, '')
+      .trimEnd(),
+  }
+}
+
+/**
+ * Get the notes of a release from `CHANGELOG.md`, for its GitHub release: the content of the
+ * version's entry without its heading, followed by a "Full changelog" line when the heading
+ * has a compare link.
+ *
+ * @param changelog - The content of `CHANGELOG.md`.
+ * @param version - The version to get the notes of.
+ *
+ * @returns The release notes, ending with a line break.
+ *
+ * @throws If the changelog has no entry for that version.
+ */
+export const extractReleaseNotes = (changelog: string, version: string): string => {
+  const entry = readEntry(changelog, version)
+  const blocks = [entry.notes]
+  const compareLink = REGEX_COMPARE_LINK.exec(entry.heading)?.groups
+  if (compareLink !== undefined) {
+    blocks.push(`**Full changelog**: [${compareLink.range}](${compareLink.url})`)
+  }
+  return `${blocks.filter((block) => block !== '').join('\n\n')}\n`
+}
