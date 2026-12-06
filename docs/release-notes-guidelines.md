@@ -52,13 +52,14 @@ Check the published files, not the commit messages:
 lists in `exports`. Code that none of them exposes has no level of its own: a change to it
 counts for what it changes there, and for nothing when it changes nothing there.
 
-A public type that no longer returns a value is a patch when the published version never
-returned that value: the type was wider than what the code did. When it did return it, the
-change of behaviour decides the level. When the value is a given string, number or boolean
-(`'!'` in `'#' | '!'`), TypeScript refuses a comparison with it once the type excludes it:
-code stops compiling, and that is a major version. Code that stops compiling only because
-a variable took its type from a result (`let value = get(); value = undefined`) does not
-make a change a major one.
+A public type that no longer returns a value is a major version when code written for the
+old type stops compiling. TypeScript refuses a comparison with a given string, number or
+boolean that a type excludes (`'!'` once `'#' | '!'` is `'#'`, or the `type` of a node that
+is no longer returned); it accepts one with `undefined` or `null`. Code that stops compiling
+only because a variable took its type from a result (`let value = get(); value = undefined`)
+does not count. Otherwise, it is a patch when the published version never returned that
+value (the type was wider than what the code did); when it did, the change of behaviour
+decides the level.
 
 The changes decide which level they call for; what was asked for does not, and the level
 that is released differs from it only as the two points below say. When you were asked for a
