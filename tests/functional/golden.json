@@ -1889,6 +1889,48 @@
     "expected": "first=1\nalone = now with a value\nrenamed = too\nlast=2"
   },
   {
+    "id": "editor-update-indented",
+    "kind": "editor",
+    "input": "  spaces = 1\n\ttab : 2\n    alone\nplain=3",
+    "ops": [
+      {
+        "method": "update",
+        "args": [
+          "spaces",
+          {
+            "newValue": "one"
+          }
+        ]
+      },
+      {
+        "method": "upsert",
+        "args": [
+          "tab",
+          "two"
+        ]
+      },
+      {
+        "method": "update",
+        "args": [
+          "alone",
+          {
+            "newValue": "now with a value"
+          }
+        ]
+      },
+      {
+        "method": "update",
+        "args": [
+          "plain",
+          {
+            "newKey": "renamed"
+          }
+        ]
+      }
+    ],
+    "expected": "  spaces = one\n\ttab : two\n    alone = now with a value\nrenamed=3"
+  },
+  {
     "id": "escape-key-ascii",
     "kind": "escape",
     "fn": "escapeKey",

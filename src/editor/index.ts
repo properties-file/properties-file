@@ -467,7 +467,9 @@ export class PropertiesEditor extends Properties {
       ? `${separatorLeading}${separatorChar}${separatorTrailing}`
       : separatorLeading
 
-    const rawLine = `${escapedKey}${separatorString}${escapedValue}`
+    // With the indentation of the property, which an update does not change: the node keeps
+    // it apart, and its lines are written with it.
+    const rawLine = `${existing.leadingWhitespace}${escapedKey}${separatorString}${escapedValue}`
     const rawLines = rawLine.split(REGEX_NEWLINE)
 
     const updatedNode: PropertyNode = {

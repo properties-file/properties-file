@@ -338,6 +338,18 @@ const editorScenarios: EditorScenario[] = [
       { method: 'update', args: ['other', { newValue: 'too', newKey: 'renamed' }] },
     ],
   },
+  // An update keeps the indentation of the property it rewrites.
+  {
+    id: 'editor-update-indented',
+    kind: 'editor',
+    input: '  spaces = 1\n\ttab : 2\n    alone\nplain=3',
+    ops: [
+      { method: 'update', args: ['spaces', { newValue: 'one' }] },
+      { method: 'upsert', args: ['tab', 'two'] },
+      { method: 'update', args: ['alone', { newValue: 'now with a value' }] },
+      { method: 'update', args: ['plain', { newKey: 'renamed' }] },
+    ],
+  },
 ]
 
 // ---------------------------------------------------------------------------
