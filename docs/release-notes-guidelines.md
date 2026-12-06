@@ -46,9 +46,9 @@ Check the published files, not the commit messages:
 The level comes from the changes, not from what was asked for. When you were asked for a
 level and the changes call for another, stop before you preview anything: tell the maintainer
 which level the changes call for and why, and wait for the one they choose. An explicit
-version (`5.1.0`) is asked for in the same way: its level is that of the first number it
-changes. If it is not the next version of that level, say that too: the command accepts a
-version that skips numbers.
+version (`5.1.0`) counts as asking for the level of the first number it changes. If it is
+not the next version of that level (`5.0.8`, `5.1.0` or `6.0.0` after `5.0.7`), stop in the
+same way, even when the level is right: the command accepts a version that skips numbers.
 
 - A level lower than the changes call for cannot be kept, and neither can a major version
   when nothing breaks. The release command refuses the notes of such a release: a
@@ -89,9 +89,9 @@ description of its GitHub release.
   of the package: what happens for a value they exclude was never promised, and can change in
   any release. That it changed is no red flag either. What is one is code, a test or a comment
   written for such values, whether or not it changes what happens (the first of section 4).
-  When the types themselves change, it is another matter: a value that the published types
-  accepted and the new ones exclude is a breaking change, and one that the new types accept
-  and the published ones excluded is a feature (section 2).
+  When the types themselves change, section 2 decides: a type that accepts less or returns
+  more than the published one is a breaking change, and a type that accepts more is a
+  feature.
 - **Leave out** commit hashes, pull request numbers, internal names, and anything about
   tests, tooling or dependencies that does not change the package.
 
@@ -179,7 +179,7 @@ that one reads as an improvement.
   what the package does. Neither is a fix you could not check, because it is for a runtime or
   a tool you could not run: that one is something you could not verify (the last item of this
   list).
-- **A change users can see that no test covers**: for a value the types accept, the two
+- **A change users can see that no test covers**: for a value the new types accept, the two
   versions differ, and the tests pass with either.
 - **Documented behaviour that changed, or a public type that accepts less or returns more**,
   in what the commits present as a fix or a refactoring: it may be a breaking change.
@@ -214,8 +214,8 @@ report.
 
 1. Run `npm run release -- brief`, read the changes and these guidelines, and decide whether
    there is something to release (section 1). If there is not, stop and say so.
-2. Choose the level (section 2). If you were asked for another one, tell the maintainer now
-   and wait for the level they choose.
+2. Choose the level (section 2). If you were asked for another one, or for a version that
+   skips numbers, tell the maintainer now and wait for what they choose.
 3. Write the notes and preview the release with them (the command is below). A preview changes
    nothing; it does not run the build either, so run `npm run build` yourself if you want to
    know now that the release will get past it.
