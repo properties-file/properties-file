@@ -160,10 +160,8 @@ const buildPropertyNode = (
 
   const separatorChar =
     options.separator === ' ' ? undefined : (options.separator ?? DEFAULT_SEPARATOR)
-  // Any falsy separator character means "none", including out-of-type values from untyped
-  // JavaScript callers (`''`, `0`, `false`). The `undefined` comparison is what narrows the
-  // type; `Boolean()` covers the rest.
-  const hasSeparatorChar = separatorChar !== undefined && Boolean(separatorChar)
+  // No separator character: the key and the value are separated by whitespace alone.
+  const hasSeparatorChar = separatorChar !== undefined
   const separatorLeading = ' '
   const separatorTrailing = hasSeparatorChar ? ' ' : ''
 
@@ -444,18 +442,16 @@ export class PropertiesEditor extends Properties {
         ? escapeValue(newValue)
         : existing.escapedValue
 
-    // Determine separator.
-    // Any falsy `separator` means "keep the original one", and any falsy separator character
-    // means "none", including out-of-type values from untyped JavaScript callers (`null`, `''`,
-    // `0`, `false`) — hence `Boolean()` rather than `undefined` comparisons alone.
+    // Determine separator. When the option is not set, the original separator is kept as it
+    // is written, whitespace included.
     const newSeparator = options.separator
-    const hasNewSeparator = Boolean(newSeparator)
+    const hasNewSeparator = newSeparator !== undefined
     const separatorChar = hasNewSeparator
       ? newSeparator === ' '
         ? undefined
         : newSeparator
       : existing.separatorChar
-    const hasSeparatorChar = separatorChar !== undefined && Boolean(separatorChar)
+    const hasSeparatorChar = separatorChar !== undefined
     const separatorLeading = hasNewSeparator ? ' ' : existing.separatorLeading
     const separatorTrailing = hasNewSeparator
       ? hasSeparatorChar

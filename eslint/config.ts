@@ -223,8 +223,19 @@ export default defineConfig(
       // exemption block below). Shipped code under src/ currently needs no error handling at
       // all — if it ever does, this rule firing there is the decision point (the helper would
       // add bundle bytes, so shipped code must not silently import it).
+      //
+      // No `Boolean()` conversion: the types say which values are possible, so a value is
+      // compared with the one that is meant (`=== true`, `!== undefined`, `!== ''`). A
+      // conversion only differs from such a comparison for values the types exclude, which
+      // the code does not handle: the types are the contract of the package.
       'no-restricted-syntax': [
         'error',
+        {
+          selector: "CallExpression[callee.name='Boolean']",
+          message:
+            'Compare with the value that is meant instead (`=== true`, `!== undefined`, ' +
+            "`!== ''`): the types are the contract, and values they exclude are not handled.",
+        },
         {
           selector: 'TryStatement',
           message:
