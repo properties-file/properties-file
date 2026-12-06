@@ -62,7 +62,7 @@ const rebuildPropertyLine = (node: PropertyNode, options: NormalizeOptions): str
   const shouldEscapeUnicode = options.escapeUnicode === true
 
   // Determine leading whitespace.
-  const shouldRemoveLeadingWhitespace = Boolean(options.removeLeadingWhitespace)
+  const shouldRemoveLeadingWhitespace = options.removeLeadingWhitespace === true
   const leading = shouldRemoveLeadingWhitespace ? '' : node.leadingWhitespace
 
   // Determine key content.
@@ -118,14 +118,12 @@ export const formatNormalized = (
 ): string => {
   const eol = options.endOfLineCharacter ?? eolCharacter
 
-  // The optional boolean options tested by truthiness, read once. `Boolean()` rather than
-  // `=== true`: for these checks any truthy value counts, including out-of-type ones from
-  // untyped JavaScript callers (`1`).
-  const shouldDeduplicateKeys = Boolean(options.deduplicateKeys)
-  const shouldKeepLeadingNodes = Boolean(options.deduplicateKeysKeepLeadingNodes)
-  const shouldRemoveComments = Boolean(options.removeComments)
-  const shouldRemoveBlankLines = Boolean(options.removeBlankLines)
-  const shouldRemoveLeadingWhitespace = Boolean(options.removeLeadingWhitespace)
+  // The optional boolean options that default to `false`, read once.
+  const shouldDeduplicateKeys = options.deduplicateKeys === true
+  const shouldKeepLeadingNodes = options.deduplicateKeysKeepLeadingNodes === true
+  const shouldRemoveComments = options.removeComments === true
+  const shouldRemoveBlankLines = options.removeBlankLines === true
+  const shouldRemoveLeadingWhitespace = options.removeLeadingWhitespace === true
 
   const requiresPropertyRebuild =
     options.separatorChar !== undefined ||
@@ -135,8 +133,6 @@ export const formatNormalized = (
     options.collapseMultiline === true ||
     options.wrapKeysAt !== undefined ||
     options.wrapValuesAt !== undefined ||
-    // Same truthiness test as for comment lines below, so that the option always applies to
-    // both kinds of lines or to neither.
     shouldRemoveLeadingWhitespace
 
   // Pre-compute which node indices to keep when deduplicating.
