@@ -643,6 +643,9 @@ export const readNotes = (
     return `, and the ${count === 1 ? 'line' : `${String(count)} lines`} of text after it, are`
   }
 
+  // The control characters: the first thing said of a line, which is quoted with the name
+  // of its character and not with the character.
+  const controlProblems: NotesProblem[] = []
   // The lines that are neither blank, nor a heading, nor in a code block, as they are
   // written.
   const contentLines: { lineNumber: number; line: string }[] = []
@@ -1086,7 +1089,7 @@ export const readNotes = (
     const control = findControlCharacter(line)
     if (control !== undefined) {
       const name = `U+${(control.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}`
-      problems.push({
+      controlProblems.push({
         lineNumber,
         line: line.replaceAll(control, () => `<${name}>`),
         message: `This line has a control character (${name}), which does not show. Delete it.`,
@@ -1194,10 +1197,17 @@ export const readNotes = (
   // The lines without their code, for those of a text: the text is read whole, as the
   // release writes it. A line that is in no text is read by itself.
   const linesWithoutCode = new Map<number, string>()
-  for (const written of writtenLines.values()) {
-    const texts = removeInlineCode(written.map(({ line }) => line).join('\n')).split('\n')
-    for (const [offset, { lineNumber }] of written.entries()) {
-      linesWithoutCode.set(lineNumber, texts[offset] ?? '')
+  for (const [textLines, written] of writtenLines) {
+    const texts = removeInlineCode(textLines.join('\n')).split('\n')
+    for (const [offset, { lineNumber, line }] of written.entries()) {
+      // A line ends with its text, and with the spaces after it: what is before is its
+      // indentation and the mark of its item.
+      const textEnd = line.trimEnd().length
+      const textStart = textEnd - (textLines[offset] ?? '').length
+      linesWithoutCode.set(
+        lineNumber,
+        `${line.slice(0, textStart)}${texts[offset] ?? ''}${line.slice(textEnd)}`
+      )
     }
   }
   const forbiddenProblems: NotesProblem[] = []
@@ -1224,8 +1234,8 @@ export const readNotes = (
   }
   // In the order of the lines (a section without an item is only known when it ends), with
   // what is about the notes as a whole last. The problems of a same line stay as they were
-  // found, after what the line has that is forbidden: when a line has to go, that is the
-  // thing to know about it.
+  // found, after a control character and what the line has that is forbidden: when a line
+  // has to go, that is the thing to know about it.
   return {
     notes,
     notices: notices.toSorted(
@@ -1233,7 +1243,7 @@ export const readNotes = (
         (first.lineNumber ?? Number.MAX_SAFE_INTEGER) -
         (second.lineNumber ?? Number.MAX_SAFE_INTEGER)
     ),
-    problems: [...forbiddenProblems, ...problems].toSorted(
+    problems: [...controlProblems, ...forbiddenProblems, ...problems].toSorted(
       (first, second) =>
         (first.lineNumber ?? Number.MAX_SAFE_INTEGER) -
         (second.lineNumber ?? Number.MAX_SAFE_INTEGER)

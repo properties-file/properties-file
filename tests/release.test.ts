@@ -3398,6 +3398,31 @@ describe('release notes rules of a repository', () => {
     expect(
       forbiddenIn(['- One `a', '', '  @user b` two.', '  - Three `c', '- @user d`.'])
     ).toStrictEqual(['5: "@user"', '7: "@user"'])
+    // The code is what the release writes as code: a backtick in the address of a link
+    // opens none, on a line or over two.
+    expect(
+      forbiddenIn([
+        '- See [the docs](https://example.com/a`b), thanks @one for `this`.',
+        '- See [the docs](https://example.com/a`b), thanks',
+        '  @two for `this`.',
+      ])
+    ).toStrictEqual(['3: "@one"', '5: "@two"'])
+    // What a line starts with is still looked at, and what is said of it comes after a
+    // control character, which is named in the line that is quoted.
+    expect(
+      findNotesProblems(
+        '### Bug Fixes\n\n- Thanks @one\u{7} for `a\n  b`.',
+        {
+          ...rules,
+          forbidden: [...rules.forbidden, { pattern: '^- Thanks', reason: 'No thanks.' }],
+        },
+        PATCH_RELEASE
+      ).map((problem) => `${problem.line}: ${problem.message.slice(0, 40)}`)
+    ).toStrictEqual([
+      '- Thanks @one<U+0007> for `a: This line has a control character (U+000',
+      '- Thanks @one\u{7} for `a: This reads as a mention of a GitHub user',
+      '- Thanks @one\u{7} for `a: No thanks. Here: "- Thanks".',
+    ])
     // A line that is in no text is read by itself, and what is forbidden comes first.
     expect(forbiddenIn(['- One', '  - Two `a', '  @user b` three.'])).toStrictEqual([
       '5: "@user"',
