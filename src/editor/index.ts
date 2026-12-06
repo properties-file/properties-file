@@ -443,8 +443,12 @@ export class PropertiesEditor extends Properties {
         : existing.escapedValue
 
     // Determine separator. When the option is not set, the original separator is kept as it
-    // is written, whitespace included.
-    const newSeparator = options.separator
+    // is written, whitespace included. A property written as a key alone has none: when it
+    // gets a value, it gets the default separator with it, as an inserted property does.
+    // Without one the value would be written against the key, and read back as part of it.
+    const isKeyAlone = existing.separatorChar === undefined && existing.separatorLeading === ''
+    const newSeparator =
+      options.separator ?? (isKeyAlone && escapedValue !== '' ? DEFAULT_SEPARATOR : undefined)
     const hasNewSeparator = newSeparator !== undefined
     const separatorChar = hasNewSeparator
       ? newSeparator === ' '

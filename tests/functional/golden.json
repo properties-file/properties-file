@@ -1864,6 +1864,31 @@
     "expected": "first=1\ninserted.before = X\n=empty key\ninserted.after = Y\nlast=2"
   },
   {
+    "id": "editor-update-key-alone",
+    "kind": "editor",
+    "input": "first=1\nalone\nother\nlast=2",
+    "ops": [
+      {
+        "method": "upsert",
+        "args": [
+          "alone",
+          "now with a value"
+        ]
+      },
+      {
+        "method": "update",
+        "args": [
+          "other",
+          {
+            "newValue": "too",
+            "newKey": "renamed"
+          }
+        ]
+      }
+    ],
+    "expected": "first=1\nalone = now with a value\nrenamed = too\nlast=2"
+  },
+  {
     "id": "escape-key-ascii",
     "kind": "escape",
     "fn": "escapeKey",

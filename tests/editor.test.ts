@@ -260,6 +260,48 @@ describe('PropertiesEditor', () => {
     }
   )
 
+  it('update and upsert give a property written as a key alone a separator with its value', () => {
+    const updated = new PropertiesEditor('a=1\nk\nb=2')
+    expect(updated.update('k', { newValue: 'v' })).toBe(true)
+    expect(updated.format()).toBe('a=1\nk = v\nb=2')
+    expect(updated.toObject()).toStrictEqual({ a: '1', k: 'v', b: '2' })
+
+    const upserted = new PropertiesEditor('k')
+    upserted.upsert('k', 'v')
+    expect(upserted.format()).toBe('k = v')
+    expect(upserted.toObject()).toStrictEqual({ k: 'v' })
+
+    // With a new key at the same time.
+    const renamed = new PropertiesEditor('k')
+    renamed.update('k', { newKey: 'j', newValue: 'v' })
+    expect(renamed.format()).toBe('j = v')
+  })
+
+  it('update writes the separator it is given for a property written as a key alone', () => {
+    const colon = new PropertiesEditor('k')
+    colon.update('k', { newValue: 'v', separator: ':' })
+    expect(colon.format()).toBe('k : v')
+
+    const space = new PropertiesEditor('k')
+    space.update('k', { newValue: 'v', separator: ' ' })
+    expect(space.format()).toBe('k v')
+  })
+
+  it('update leaves a property written as a key alone without a separator when it has no value', () => {
+    const emptied = new PropertiesEditor('k')
+    emptied.update('k', { newValue: '' })
+    expect(emptied.format()).toBe('k')
+
+    const renamed = new PropertiesEditor('k')
+    renamed.update('k', { newKey: 'j' })
+    expect(renamed.format()).toBe('j')
+
+    // A key followed by whitespace has a separator, which is kept as it is.
+    const spaced = new PropertiesEditor('k ')
+    spaced.update('k', { newValue: 'v' })
+    expect(spaced.format()).toBe('k v')
+  })
+
   it('update with escapeUnicode', () => {
     const editor = new PropertiesEditor('key = \u{FC}')
     editor.update('key', { escapeUnicode: true })
