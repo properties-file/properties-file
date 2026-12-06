@@ -81,7 +81,10 @@ export type UpdateOptions = {
   newKey?: string
   /** If `true`, escape non-ASCII characters as `\\uXXXX` sequences. Default: `false`. */
   escapeUnicode?: boolean
-  /** New separator character. When not set, the original separator is preserved. */
+  /**
+   * New separator character. When not set, the original separator is preserved. A property
+   * written as a key alone has none: it gets the default one (`'='`) with its first value.
+   */
   separator?: KeyValuePairSeparator
   /**
    * Replacement comment text. When set, all comment and blank line nodes immediately
@@ -415,7 +418,8 @@ export class PropertiesEditor extends Properties {
    *
    * @param key - The unescaped key to update (uses last occurrence).
    * @param options - What to change: value, key, separator, Unicode escaping or leading comment.
-   *   Anything left unset keeps its original form.
+   *   Anything left unset keeps its original form, with one exception: a property written as a
+   *   key alone, which has no separator, gets the default one with its first value.
    *
    * @returns `true` if the property was found and updated, `false` otherwise.
    */
