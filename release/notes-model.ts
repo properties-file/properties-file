@@ -307,28 +307,34 @@ const findClosingBackticks = (text: string, start: number, length: number): numb
 }
 
 /**
- * Take the inline code out of a line: what is left is its text.
+ * Take the inline code out of a text: what is left is what it says.
  *
- * @param line - A line of the text of an item.
+ * @param text - A text of an item, whose lines can be several, or a line of one.
  *
- * @returns The line without its code, each between as many backticks as open it.
+ * @returns The text without its code, each between as many backticks as open it. It has
+ *   the lines of the text: of code that runs over several lines, the line breaks are left.
  */
-export const removeInlineCode = (line: string): string => {
-  let text = ''
+export const removeInlineCode = (text: string): string => {
+  let rest = ''
   let index = 0
-  let start = line.indexOf('`')
+  let start = text.indexOf('`')
   while (start !== -1) {
     let end = start
-    while (line.charAt(end) === '`') {
+    while (text.charAt(end) === '`') {
       end++
     }
-    const closingIndex = findClosingBackticks(line, end, end - start)
-    // Backticks that open nothing are text.
-    text += line.slice(index, closingIndex === -1 ? end : start)
-    index = closingIndex === -1 ? end : closingIndex + (end - start)
-    start = line.indexOf('`', index)
+    const closingIndex = findClosingBackticks(text, end, end - start)
+    if (closingIndex === -1) {
+      // Backticks that open nothing are text.
+      rest += text.slice(index, end)
+      index = end
+    } else {
+      rest += text.slice(index, start) + text.slice(end, closingIndex).replaceAll(/[^\n]/g, '')
+      index = closingIndex + (end - start)
+    }
+    start = text.indexOf('`', index)
   }
-  return text + line.slice(index)
+  return rest + text.slice(index)
 }
 
 /**

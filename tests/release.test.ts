@@ -3363,6 +3363,48 @@ describe('release notes rules of a repository', () => {
     }
   })
 
+  it('look for what is forbidden in a text read whole: code can run over two lines', () => {
+    const rules = readRepositoryRules()
+    /**
+     * Find what some notes have that is forbidden.
+     *
+     * @param lines - The lines of the notes, after the heading of their section.
+     *
+     * @returns One string for each problem: the number of its line, then what was found there
+     *   or, for another problem, how its message starts.
+     */
+    const forbiddenIn = (lines: string[]): string[] =>
+      findNotesProblems(['### Bug Fixes', '', ...lines].join('\n'), rules, PATCH_RELEASE).map(
+        (problem) =>
+          `${String(problem.lineNumber)}: ${/ Here: (?<found>".*")\.$/.exec(problem.message)?.groups?.found ?? problem.message.slice(0, 28)}`
+      )
+
+    // Code that starts on a line and ends on the next is code on both.
+    expect(
+      forbiddenIn([
+        '- The tag `x',
+        '  @user y` is kept, like `@user',
+        '  #123` and `a` with ``b ` c',
+        '  @user``.',
+      ])
+    ).toStrictEqual([])
+    // What is around it is text, on each of its lines.
+    expect(
+      forbiddenIn(['- The tag `x', '  y` by @user, and', '  @other `z', '  @user` @last.'])
+    ).toStrictEqual(['4: "@user"', '5: "@other"', '6: "@last"'])
+    // A hash is forbidden in code too, wherever the code ends.
+    expect(forbiddenIn(['- See `x', '  1025b79 y`.'])).toStrictEqual(['4: "1025b79"'])
+    // Code does not run from a text to another: not over a blank line, nor into an item.
+    expect(
+      forbiddenIn(['- One `a', '', '  @user b` two.', '  - Three `c', '- @user d`.'])
+    ).toStrictEqual(['5: "@user"', '7: "@user"'])
+    // A line that is in no text is read by itself, and what is forbidden comes first.
+    expect(forbiddenIn(['- One', '  - Two `a', '  @user b` three.'])).toStrictEqual([
+      '5: "@user"',
+      '5: This line follows the text o',
+    ])
+  })
+
   it(
     'are checked by a release, dry run or not, before the checkout is looked at',
     () => {

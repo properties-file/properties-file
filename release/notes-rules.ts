@@ -221,7 +221,8 @@ export const getReleaseLevel = (currentVersion: string, version: string): Releas
  * @param forbidden - What is forbidden.
  *
  * @returns The expression, without the flags that make one remember where its last match
- *   ended: it is tested against one line after another.
+ *   ended: it is tested against one line after another, each without the code its text
+ *   quotes unless the pattern is for code too.
  *
  * @throws If the pattern or its flags are not those of a regular expression.
  */
@@ -642,6 +643,9 @@ export const readNotes = (
     return `, and the ${count === 1 ? 'line' : `${String(count)} lines`} of text after it, are`
   }
 
+  // The lines that are neither blank, nor a heading, nor in a code block, as they are
+  // written.
+  const contentLines: { lineNumber: number; line: string }[] = []
   // The lines of each text of an item, as they are written: what reads as Markdown in a
   // text is only known when the text ends, since bold text or code can run over two lines.
   const writtenLines = new Map<string[], { lineNumber: number; line: string }[]>()
@@ -1122,20 +1126,9 @@ export const readNotes = (
       continue
     }
 
-    // What is forbidden comes first: when a line has to go, that is the thing to know about
-    // it. Most of it is looked for in the text, not in the code the text quotes.
-    const lineText = removeInlineCode(line)
-    for (const forbidden of forbiddenPatterns) {
-      const found = forbidden.expression.exec(forbidden.isInCode ? line : lineText)?.[0]
-      if (found !== undefined) {
-        // With what was found: the line can be long, and is not quoted whole.
-        problems.push({
-          lineNumber,
-          line,
-          message: found === '' ? forbidden.reason : `${forbidden.reason} Here: "${found}".`,
-        })
-      }
-    }
+    // What is forbidden is looked for once the notes are read: most of it is forbidden in
+    // the text and not in the code the text quotes, and code can run over two lines.
+    contentLines.push({ lineNumber, line })
     readContentLine(lineNumber, line, structureLines[index])
   }
   if (openCode !== undefined) {
@@ -1198,6 +1191,30 @@ export const readNotes = (
       message: `${context.version} is a new major version: its notes need a "### ${rules.breakingSection}" section saying what breaks. If nothing breaks, it is not a major version: release a minor or a patch one.`,
     })
   }
+  // The lines without their code, for those of a text: the text is read whole, as the
+  // release writes it. A line that is in no text is read by itself.
+  const linesWithoutCode = new Map<number, string>()
+  for (const written of writtenLines.values()) {
+    const texts = removeInlineCode(written.map(({ line }) => line).join('\n')).split('\n')
+    for (const [offset, { lineNumber }] of written.entries()) {
+      linesWithoutCode.set(lineNumber, texts[offset] ?? '')
+    }
+  }
+  const forbiddenProblems: NotesProblem[] = []
+  for (const { lineNumber, line } of contentLines) {
+    const lineText = linesWithoutCode.get(lineNumber) ?? removeInlineCode(line)
+    for (const forbidden of forbiddenPatterns) {
+      const found = forbidden.expression.exec(forbidden.isInCode ? line : lineText)?.[0]
+      if (found !== undefined) {
+        // With what was found: the line can be long, and is not quoted whole.
+        forbiddenProblems.push({
+          lineNumber,
+          line,
+          message: found === '' ? forbidden.reason : `${forbidden.reason} Here: "${found}".`,
+        })
+      }
+    }
+  }
   for (const [textLines, written] of writtenLines) {
     for (const { offset, message } of findLookalikes(textLines)) {
       // A text has as many lines when it is read whole as it was written with.
@@ -1207,7 +1224,8 @@ export const readNotes = (
   }
   // In the order of the lines (a section without an item is only known when it ends), with
   // what is about the notes as a whole last. The problems of a same line stay as they were
-  // found.
+  // found, after what the line has that is forbidden: when a line has to go, that is the
+  // thing to know about it.
   return {
     notes,
     notices: notices.toSorted(
@@ -1215,7 +1233,7 @@ export const readNotes = (
         (first.lineNumber ?? Number.MAX_SAFE_INTEGER) -
         (second.lineNumber ?? Number.MAX_SAFE_INTEGER)
     ),
-    problems: problems.toSorted(
+    problems: [...forbiddenProblems, ...problems].toSorted(
       (first, second) =>
         (first.lineNumber ?? Number.MAX_SAFE_INTEGER) -
         (second.lineNumber ?? Number.MAX_SAFE_INTEGER)
