@@ -43,8 +43,8 @@ Check the published files, not the commit messages:
   public type accepts and did not before. A value that the documentation already promised
   is not one (a bug fix, above).
 - `major`: anything that can break existing code, including code that stops compiling: a
-  public type that accepts less or returns more than before (even a value that the
-  documentation promised), declarations that need a newer
+  change to a public type that breaks the code written for it (below), declarations that
+  need a newer
   TypeScript, a runtime that is no longer supported. It needs a `### BREAKING CHANGES` section and, when code has to be
   changed, a migration guide under `docs/migration/`.
 
@@ -52,18 +52,22 @@ Check the published files, not the commit messages:
 lists in `exports`. Code that none of them exposes has no level of its own: a change to it
 counts for what it changes there, and for nothing when it changes nothing there.
 
-For a change to a public type, the test is the code of users: what compiled with the
-published types must still compile. A type accepts what users give the package and returns
-what the package gives them; one that goes both ways (a node, which the package returns and
-users can build) is judged both ways, and the higher level applies.
+A change to a public type gets the level of what it does to the code of users, which is not
+always plain: one more value in a type is a feature for those who pass that value, and
+breaks the code of those who list them all. Start from the points below, and report the
+change as section 4 says: the maintainer has the last word on the level it calls for.
 
-- Accepting less or returning more is a major version: a value that is no longer accepted,
-  a new required property on what users build, a new value in a result that their code
-  handles case by case.
-- Returning less is a major version too: code written for the value that is gone can stop
-  compiling. `undefined` and `null` are the exception, because the code that checks for
-  them still compiles: a result that loses one of them is a patch when the published
-  version never returned it, and when it did, the change of behaviour decides the level.
+- A type that accepts less (a value that is no longer accepted, a new required property on
+  what users build), or that returns a new value, even one that the documentation
+  promised: a major version.
+- A type that no longer returns a value: a major version, because code written for that
+  value can stop compiling. `undefined` and `null` are the exception, because the code
+  that checks for them still compiles: a result that loses one of them is a patch when the
+  published version never returned it, and when it did, the change of behaviour decides.
+- A type that accepts more, or an object that the package returns with a new property: a
+  feature, or a bug fix when the documentation already promised it.
+- A type that goes both ways (a node, which the package returns and users can build): the
+  higher of the two.
 
 Code that stops compiling only because a variable took its type from a result
 (`let value = get(); value = undefined`) does not count.
@@ -209,9 +213,12 @@ that one reads as an improvement.
   list).
 - **A change users can see that no test covers**: for a value the new types accept, the two
   versions differ, and the tests pass with either.
-- **Documented behaviour that changed, or a public type that accepts less or returns more**,
-  in what the commits present as a fix or a refactoring: it may be a breaking change. So may
-  a public type that no longer returns a value (section 2).
+- **Documented behaviour that changed** in what the commits present as a fix or a
+  refactoring: it may be a breaking change.
+- **A public type that changed**, other than by an addition that existing code cannot
+  notice (a new export, a new method, a new optional property): give the type before and
+  after, the level section 2 gives the change, and the code of users that stops compiling
+  if you found any. The maintainer has the last word on that level.
 - **A file of the package that was added, removed or changed with no commit that says why**,
   and any change to what `package.json` gives those who install the package, such as its
   `dependencies`, `peerDependencies` and `optionalDependencies`, `exports` and the other
