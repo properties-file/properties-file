@@ -35,9 +35,12 @@ Check the published files, not the commit messages:
 
 - `patch`: bug fixes and anything else that adds nothing to the API and changes no documented
   behaviour. Making something work that the documentation already promised (a runtime, a way
-  to import the package) is a bug fix. So is a change to behaviour that was never documented,
-  such as an ordering: mention it if someone could have relied on it.
-- `minor`: new features that leave existing code working.
+  to import the package, a value that a public type excluded) is a bug fix. So is a change
+  to behaviour that was never documented, such as an ordering: mention it if someone could
+  have relied on it. A public type that returns less than before is a patch too.
+- `minor`: new features that leave existing code working. A feature is what adds to the
+  API: a new export, a new option, or a value that a public type accepts and excluded
+  before, unless the documentation already promised it (a bug fix, above).
 - `major`: anything that can break existing code, including code that stops compiling: a
   public type that accepts less or returns more than before, declarations that need a newer
   TypeScript, a runtime that is no longer supported. It needs a `### BREAKING CHANGES` section and, when code has to be
