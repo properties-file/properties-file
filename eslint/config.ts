@@ -138,7 +138,8 @@ const BOOLEAN_CONVERSION_RESTRICTIONS = [
     selector: "CallExpression > Identifier.arguments[name='Boolean']",
     message:
       'Pass a function that compares with the value that is meant instead ' +
-      "(`(value) => value !== undefined`): `Boolean` also takes `''` and `0` for a missing value.",
+      "(`(value) => value !== undefined`): `Boolean` takes `''` and `0` for a missing value, " +
+      'and gives a result for values the types exclude, which are not handled.',
   },
 ]
 
