@@ -84,13 +84,18 @@ export const getPublishedPackageDirectory = (version: string): string => {
 
   // Download the tarball from npm. Retry once after a short delay to handle
   // npm CDN propagation delays during releases.
+  //
+  // `--min-release-age=0`: the delay `.npmrc` sets before a new version of a package is taken
+  // (see "Dependency Updates" in docs/CONTRIBUTING.md) is for the code of others. This is the
+  // project's own package, and npm would refuse its latest version for 7 days after each
+  // release.
   const maxAttempts = 2
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     const download = noThrow(() =>
-      execSync(`npm pack ${packageName}@${version} --pack-destination "${versionCacheDirectory}"`, {
-        cwd: rootDirectory,
-        stdio: 'pipe',
-      })
+      execSync(
+        `npm pack ${packageName}@${version} --min-release-age=0 --pack-destination "${versionCacheDirectory}"`,
+        { cwd: rootDirectory, stdio: 'pipe' }
+      )
     )
     if (!isNormalizedError(download)) {
       break

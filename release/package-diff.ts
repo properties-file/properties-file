@@ -334,6 +334,10 @@ export const compareWithPublishedPackage = (
       // A registry that does not answer is given up on after half a minute per attempt,
       // not the five minutes npm waits by default.
       '--fetch-timeout=30000',
+      // The delay `.npmrc` sets before a new version of a package is taken (`min-release-age`)
+      // is for the code of others: without this, npm refuses the published version of this very
+      // package for 7 days after its release, and the comparison is skipped.
+      '--min-release-age=0',
       '--pack-destination',
       destinationPath,
     ])
