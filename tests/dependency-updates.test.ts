@@ -46,13 +46,14 @@ const settingsOf = (content: string): { name: string; value: string }[] =>
 /**
  * Reduce the name of a setting to what `npm-check-updates` knows it by. npm reads
  * `min-release-age` and no other spelling, but `npm-check-updates` reads `.npmrc` by itself
- * and takes `min_release_age`, `MIN-RELEASE-AGE` and `minReleaseAge` for the same setting.
+ * and takes `min_release_age`, `MIN-RELEASE-AGE`, `minReleaseAge` and `min.release.age` for
+ * the same setting.
  *
  * @param name - The name of a setting, as `settingsOf` returns it.
  *
- * @returns The name in lower case, without its dashes and underscores.
+ * @returns The name in lower case, without what separates its words.
  */
-const spellingOf = (name: string): string => name.toLowerCase().replaceAll(/[-_]/g, '')
+const spellingOf = (name: string): string => name.toLowerCase().replaceAll(/[-_.\s]/g, '')
 
 /**
  * Read the `cooldown` of each entry of a `dependabot.yml` file, as prettier formats it.
@@ -77,9 +78,12 @@ const cooldownsOf = (content: string): { ecosystem: string; cooldown: string[] }
         if (!/^ {4}cooldown:$/.test(line)) {
           return []
         }
+        // A blank line does not end the `cooldown`: what follows it can still be part of it.
         const after = lines.slice(index + 1)
-        const end = after.findIndex((next) => !/^ {6}/.test(next))
-        return (end === -1 ? after : after.slice(0, end)).map((next) => next.trim())
+        const end = after.findIndex((next) => next.trim() !== '' && !/^ {6}/.test(next))
+        return (end === -1 ? after : after.slice(0, end))
+          .map((next) => next.trim())
+          .filter((next) => next !== '')
       })
       return { ecosystem: ecosystems.join(', ').replaceAll("'", ''), cooldown }
     })

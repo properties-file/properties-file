@@ -530,8 +530,9 @@ Five things to know:
   packages built for one C library.
 - **The packages that come with the dependencies stay at the version of the lockfile** until
   an update of a dependency or `npm audit fix` moves them, since `npm update` is not run for
-  all of them at once. `npm update <package>` updates one of them, within what its dependents
-  accept: the copy at the root of `node_modules`, and no other.
+  all of them at once. `npm update <package>` updates one of them: every copy of it the
+  lockfile has, each within what its dependent accepts, but for the kind of copy the next
+  point is about.
 - **`npm audit fix` and `npm update <package>` can leave a copy of a package under another
   package** (`node_modules/<a>/node_modules/<b>` in the lockfile), vulnerable or only older,
   although a version that `<a>` accepts is at the root. Removing that entry from the
@@ -540,12 +541,12 @@ Five things to know:
 - **`npm audit fix --force` is never run**, although `npm audit` suggests it: it replaces a
   dependency of `package.json` with another major version, which today means an older Jest.
 
-What `npm audit` still reports after that is one of two things. A fix that is younger than 7
-days, which `npm audit fix` leaves out, and not always with a warning: the next update takes
-it once it is old enough, and [An urgent security fix](#an-urgent-security-fix) is for the
-one that cannot wait. Or a fix outside the range a dependent accepts: it waits for that
-dependent, or gets an entry under [Dependency Overrides](#dependency-overrides) when it
-cannot wait.
+Once such copies are dealt with, what `npm audit` still reports is one of two things. A fix
+that is younger than 7 days, which `npm audit fix` leaves out, and not always with a warning:
+the next update takes it once it is old enough, and
+[An urgent security fix](#an-urgent-security-fix) is for the one that cannot wait. Or a fix
+outside the range a dependent accepts: it waits for that dependent, or gets an entry under
+[Dependency Overrides](#dependency-overrides) when it cannot wait.
 
 ### An urgent security fix
 
@@ -583,8 +584,12 @@ npm update <package> --min-release-age-exclude=<package>
 ```
 
 The delay is what gives others the time to look at a version before it runs here, so look at
-this one yourself, and check that it has the fix the advisory describes. `--min-release-age=0`
-would lift the delay for every package: keep it for `npm diff`, which installs nothing.
+this one yourself, and check that it has the fix the advisory describes. A package that came
+with a dependency can have several copies in the lockfile (`npm explain <package>` lists
+them), on different major versions: the exception is for all of them, and `npm update` moves
+each one within what its dependent accepts, so there is one version to read for each.
+`--min-release-age=0` would lift the delay for every package: keep it for `npm diff`, which
+installs nothing.
 
 The packages the new version depends on still wait their 7 days, which matters for packages
 that are published together. When the new version needs one of them, npm stops with `ETARGET`
@@ -615,9 +620,9 @@ as installed without installing it, and the `npm install` that follows changes n
   and for good, and not as an `exclude` in the `cooldown` of `dependabot.yml` (the test fails
   on it too).
 - `npm audit` no longer reports the advisory, and `npm run build` passes. When it still
-  reports it, another copy of the package is under another package: `npm update <package>`
-  only updates the copy at the root of `node_modules`, and [Updating](#updating) says what to
-  do with the others.
+  reports it, a copy of the package was left where it is: under another package that would
+  accept the version at the root, which [Updating](#updating) says what to do with, or under
+  one that accepts no fixed version, which waits for it.
 
 `npm ci`, `npm install`, `npm audit fix` and `npm update <another package>` leave the fixed
 version alone while it is younger than 7 days. `npm update` without the name of a package
