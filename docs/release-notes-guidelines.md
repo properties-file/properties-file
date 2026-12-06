@@ -135,8 +135,8 @@ Format:
 - Under a heading, every line is a list item that starts with `- `, or the indented rest of
   one: more text, a code block, or items of its own (indented by two spaces, with `- ` too).
   Nothing else: no other heading, no text outside an item, no table, no rule (`---`).
-- The text of an item has inline code (`` `code` ``), bold text (`**bold**`, which starts and
-  ends on the same line), links (`[text](https://example.com)`) and addresses
+- The text of an item has inline code (`` `code` ``), bold text (`**bold**`), links
+  (`[text](https://example.com)`) and addresses
   (`https://example.com`, `www.example.com`), which become links. **Everything else
   is shown as it is typed**: the release writes the notes into the changelog itself, and
   escapes what Markdown would read as something else. `Promise<string>` or `__proto__`

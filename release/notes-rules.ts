@@ -642,17 +642,22 @@ export const readNotes = (
     return `, and the ${count === 1 ? 'line' : `${String(count)} lines`} of text after it, are`
   }
 
+  // The lines of each text of an item, as they are written: what reads as Markdown in a
+  // text is only known when the text ends, since bold text or code can run over two lines.
+  const writtenLines = new Map<string[], { lineNumber: number; line: string }[]>()
+
   /**
-   * Record what a line of text has that reads as Markdown and is written as text.
+   * Remember a line of text, to say what its text has that reads as Markdown and is
+   * written as text. Every line of a text is given, in order.
    *
    * @param lineNumber - Where the line is in the notes (1 for the first line).
    * @param line - The line, as it is written.
-   * @param lineText - What the line has of the text of its item.
+   * @param textLines - The lines of the text it belongs to, which it is the last of.
    */
-  const addNotices = (lineNumber: number, line: string, lineText: string): void => {
-    for (const message of findLookalikes(lineText)) {
-      notices.push({ lineNumber, line, message })
-    }
+  const addNotices = (lineNumber: number, line: string, textLines: string[]): void => {
+    const written = writtenLines.get(textLines) ?? []
+    written.push({ lineNumber, line })
+    writtenLines.set(textLines, written)
   }
 
   /**
@@ -698,7 +703,7 @@ export const readNotes = (
     if (section !== undefined) {
       section.itemCount++
     }
-    addNotices(lineNumber, line, itemText)
+    addNotices(lineNumber, line, textLines)
     if (itemText === '') {
       addFormProblem(
         lineNumber,
@@ -956,8 +961,8 @@ export const readNotes = (
             'that text.'
         )
       } else if (openText?.item === holder) {
-        addNotices(lineNumber, line, content)
         openText.lines.push(content)
+        addNotices(lineNumber, line, openText.lines)
       } else if (openText !== undefined) {
         // Right under the text of an item that is indented more: Markdown would read the
         // line as the rest of that text, and the indentation says it is not.
@@ -969,8 +974,8 @@ export const readNotes = (
             'paragraph of the item it is indented under.'
         )
       } else {
-        addNotices(lineNumber, line, content)
         const textLines = [content]
+        addNotices(lineNumber, line, textLines)
         textParts.push({ lines: textLines, lineNumber })
         holder.parts.push({ kind: 'text', lines: textLines })
         openText = { item: holder, lines: textLines }
@@ -1193,12 +1198,23 @@ export const readNotes = (
       message: `${context.version} is a new major version: its notes need a "### ${rules.breakingSection}" section saying what breaks. If nothing breaks, it is not a major version: release a minor or a patch one.`,
     })
   }
+  for (const [textLines, written] of writtenLines) {
+    for (const { offset, message } of findLookalikes(textLines)) {
+      // A text has as many lines when it is read whole as it was written with.
+      const { lineNumber, line } = written[Math.min(offset, written.length - 1)]
+      notices.push({ lineNumber, line, message })
+    }
+  }
   // In the order of the lines (a section without an item is only known when it ends), with
   // what is about the notes as a whole last. The problems of a same line stay as they were
   // found.
   return {
     notes,
-    notices,
+    notices: notices.toSorted(
+      (first, second) =>
+        (first.lineNumber ?? Number.MAX_SAFE_INTEGER) -
+        (second.lineNumber ?? Number.MAX_SAFE_INTEGER)
+    ),
     problems: problems.toSorted(
       (first, second) =>
         (first.lineNumber ?? Number.MAX_SAFE_INTEGER) -

@@ -26,6 +26,8 @@ type Inline =
       kind: 'code'
       /** The code, on one line. */
       value: string
+      /** How many line breaks it is written with: Markdown shows each as a space. */
+      lineBreakCount: number
     }
   | {
       /** Bold text. */
@@ -514,7 +516,12 @@ const readInlineFrom = (
         index = end
       } else {
         flushLiteral()
-        inlines.push({ kind: 'code', value: cleanInlineCode(text.slice(end, closingIndex)) })
+        const code = text.slice(end, closingIndex)
+        inlines.push({
+          kind: 'code',
+          value: cleanInlineCode(code),
+          lineBreakCount: code.split('\n').length - 1,
+        })
         index = closingIndex + (end - index)
       }
     } else if (
@@ -617,12 +624,13 @@ export const findAddresses = (text: string): string[] => {
 }
 
 /**
- * Collect the text a line has outside its code, in order.
+ * Collect the text that lines have outside their code, in order.
  *
- * @param inlines - What the line is made of.
+ * @param inlines - What the lines are made of.
  *
- * @returns The text of the line, of its bold parts and of its links, with a character no
- *   check reads where something else was.
+ * @returns The text of the lines, of their bold parts and of their links, with a character
+ *   no check reads where something else was. It has the line breaks of what was read:
+ *   code that runs over several lines leaves that character on each of them.
  */
 const collectText = (inlines: Inline[]): string =>
   inlines
@@ -630,9 +638,13 @@ const collectText = (inlines: Inline[]): string =>
       if (inline.kind === 'text') {
         return inline.value
       }
-      return inline.kind === 'bold' || inline.kind === 'link'
-        ? collectText(inline.content)
-        : String.fromCodePoint(0xff_fc)
+      if (inline.kind === 'bold' || inline.kind === 'link') {
+        return collectText(inline.content)
+      }
+      const placeholder = String.fromCodePoint(0xff_fc)
+      return inline.kind === 'code'
+        ? Array.from({ length: inline.lineBreakCount + 1 }, () => placeholder).join('\n')
+        : placeholder
     })
     .join('')
 
@@ -713,21 +725,27 @@ const LOOKALIKES: { pattern: RegExp; describe: (found: string) => string }[] = [
 ]
 
 /**
- * Find what a line of text has that reads as Markdown the notes do not have: it is written
- * as text, which whoever wrote it may not expect.
+ * Find what a text has that reads as Markdown the notes do not have: it is written as
+ * text, which whoever wrote it may not expect. The text is read whole, as the release
+ * writes it: bold text, a link or code can start on a line and end on another.
  *
- * @param line - A line of the text of an item.
+ * @param lines - The lines of a text of an item.
  *
- * @returns What was found, each with what will show; empty for most lines.
+ * @returns What was found, in the order of the lines: each with the place of its line in
+ *   the text (0 for the first one) and what will show. Empty for most texts.
  */
-export const findLookalikes = (line: string): string[] => {
-  const text = collectText(readInline(line))
-  return LOOKALIKES.flatMap(({ pattern, describe }) => {
-    const found = pattern.exec(text)?.[0]
-    // Where the text had code or an address, the notice has an ellipsis.
-    return found === undefined ? [] : describe(found.replaceAll(String.fromCodePoint(0xff_fc), '…'))
-  })
-}
+export const findLookalikes = (lines: string[]): { offset: number; message: string }[] =>
+  collectText(readInline(lines.join('\n')))
+    .split('\n')
+    .flatMap((text, offset) =>
+      LOOKALIKES.flatMap(({ pattern, describe }) => {
+        const found = pattern.exec(text)?.[0]
+        // Where the text had code or an address, the notice has an ellipsis.
+        return found === undefined
+          ? []
+          : { offset, message: describe(found.replaceAll(String.fromCodePoint(0xff_fc), '…')) }
+      })
+    )
 
 /**
  * Write a line of text so that Markdown shows it as it is.

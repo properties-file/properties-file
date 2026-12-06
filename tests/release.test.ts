@@ -527,6 +527,34 @@ describe('release notes', () => {
     ])
   })
 
+  it('are read whole to tell what reads as Markdown: bold text and code can run over two lines', () => {
+    const text = [
+      '- **A title that starts on a line and',
+      '  ends on the next.** The code `a',
+      '  <br> b` is read whole too, and **this',
+      '  is never closed.',
+    ].join('\n')
+    const { notices, problems } = readNotes(text, undefined, {
+      version: '1.2.4',
+      level: undefined,
+    })
+
+    expect(problems).toStrictEqual([])
+    // Nothing is said of what the release writes as bold text and as code.
+    expect(
+      notices.map((notice) => `${String(notice.lineNumber)}: ${notice.line}: ${notice.message}`)
+    ).toStrictEqual([
+      '3:   <br> b` is read whole too, and **this: two asterisks that open or close no bold text ("**"): they will show',
+    ])
+    expect(writeNotes(text)).toBe(
+      [
+        '- **A title that starts on a line and',
+        '  ends on the next.** The code `a <br> b` is read whole too, and \\*\\*this',
+        '  is never closed.',
+      ].join('\n')
+    )
+  })
+
   it('are refused where a line is nothing they can have, with what to write', () => {
     expect(
       findNotesProblems(
