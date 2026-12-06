@@ -267,8 +267,8 @@ Three things about the command are there to prevent mistakes:
 2. the files of the package that differ from the version on npm, after building the package
    (`npm run build-artifacts`), and where both packages are kept so that a difference can be
    looked at. What says nothing to those who install the package is not compared: line
-   endings, and in `package.json` the version, the development dependencies and the scripts
-   that do not run at install;
+   endings, and in `package.json` the version, the development dependencies, the `overrides`
+   and the scripts that do not run at install;
 3. the release notes guidelines.
 
 It changes no tracked file. It builds the package from the working tree, and says so when

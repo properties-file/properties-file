@@ -44,12 +44,15 @@ Check the published files, not the commit messages:
   changed, a migration guide under `docs/migration/`.
 
 Say which level you chose and what makes it that one. When you were asked for a level and the
-changes call for another, lower or higher, say so before you preview anything: a breaking
-change released as a patch breaks code without a warning, and a major version for a fix sends
-users looking for what they have to change. The release command refuses what it can see: a
-`### BREAKING CHANGES` section without a major version, a major version without that section,
-a `### Features` section in a patch. It cannot see a breaking change that the notes describe
-as a fix: that one is yours to catch.
+changes call for another, lower or higher, tell the maintainer before you preview anything,
+and preview with the level they choose then: a breaking change released as a patch breaks
+code without a warning, and a major version for a fix sends users looking for what they have
+to change. If they keep a level that is not the one the changes call for, it is a red flag
+(section 4). The release command refuses what it can see: a `### BREAKING CHANGES` section
+without a major version, a major version without that section, a `### Features` section in
+a patch. It cannot see a change that the notes put under the wrong heading (a breaking
+change or a feature described as a fix), nor a level higher than the changes need (a minor
+version without a feature): those are yours to catch.
 
 ## 3. Write the notes
 
@@ -63,19 +66,22 @@ description of its GitHub release.
   version and the new build side by side (the brief says where both are).
 - **One item per change a user can notice.** Several commits for one change are one item; a
   commit that changes nothing for users is no item.
-- **Compare the two ends, not each commit.** What counts is what differs between the published
-  version and the one being released. A change that a later commit undid before the release
-  is nothing: no item, and no red flag. If something is left of it, that is a difference like
-  any other.
+- **Compare the two ends, not each commit.** What counts is what differs between the last
+  release and the one being prepared: in the files of the package for the notes, and in the
+  whole repository (source, tests, comments) for the red flags. A change that a later commit
+  undid entirely before the release is nothing: no item, and no red flag. If anything is left
+  of it, in the package or in the repository, that is a difference like any other.
 - **Be specific.** Name the function or option in backticks, give the input that failed and
   what happens now, and give numbers with their unit for size and speed. `npm run size`
   measures the sizes against the published version. A size is worth an item when it is the
   point of a change or moves by more than a few percent; when sizes moved in both
   directions, give both or neither.
-- **A change that only a value outside the TypeScript types can reach gets no item.** The
-  types are the contract of the package: what happens for a value they exclude was never
-  promised, and can change in any release. It is no red flag either: what is one is code
-  written for such values (section 4).
+- **A change that only a value outside the TypeScript types can reach gets no item**, when
+  the types of the published version excluded that value already. The types are the contract
+  of the package: what happens for a value they exclude was never promised, and can change in
+  any release. Such a change is no red flag either: the red flag is code written for such
+  values (section 4). A value that the published types accepted and the new ones exclude is
+  another matter: a breaking change (section 2).
 - **Leave out** commit hashes, pull request numbers, internal names, and anything about
   tests, tooling or dependencies that does not change the package.
 
@@ -87,9 +93,9 @@ Format:
 - Under a heading, every line is a list item that starts with `- `, or the indented rest of
   one: more text, a code block, or items of its own (indented by two spaces, with `- ` too).
   Nothing else: no other heading, no text outside an item, no table, no rule (`---`).
-- The text of an item has inline code (`` `code` ``), bold text (`**bold**`), links
-  (`[text](https://example.com)`) and addresses (`https://example.com`, `www.example.com`),
-  which become links. **Everything else
+- The text of an item has inline code (`` `code` ``), bold text (`**bold**`, which starts and
+  ends on the same line), links (`[text](https://example.com)`) and addresses
+  (`https://example.com`, `www.example.com`), which become links. **Everything else
   is shown as it is typed**: the release writes the notes into the changelog itself, and
   escapes what Markdown would read as something else. `Promise<string>` or `__proto__`
   outside backticks show as they are, not as a tag or as bold text, and so does a backslash:
@@ -168,21 +174,24 @@ reads as an improvement.
 - **Documented behaviour that changed, or a public type that accepts less or returns more**,
   in what the commits present as a fix or a refactoring: it may be a breaking change.
 - **A file of the package that was added, removed or changed with no commit that says why**,
-  and any change to what `package.json` gives those who install the package: its
-  `dependencies` and `peerDependencies`, `exports` and the other entry points, `engines`,
-  `files`, a script that runs on install. `devDependencies` and `overrides` are not among
-  them: a package manager reads those from the project it runs in, never from a package it
-  installs.
+  and any change to what `package.json` gives those who install the package, such as its
+  `dependencies`, `peerDependencies` and `optionalDependencies`, `exports` and the other
+  entry points, `type`, `sideEffects`, `bin`, `engines`, `files`, or a script that runs on
+  install. `devDependencies` and `overrides` are not among them: a package manager reads
+  those from the project it runs in, not from a package it installs from the registry.
 - **A size that grew by more than a few percent** with no feature or fix to account for it.
 - **A commit message the code contradicts.**
-- **A version that does not match the changes**: you were asked for another level than the
+- **A version that does not match the changes**: the level you are releasing with is not the
   one section 2 gives for them.
 - **Anything you could not verify**, said as such: a runtime you could not run, a statement
-  you took from a commit message. What the CI runs is not one of these, so say that the CI
-  covers it: the whole build with its tests on the current Node.js versions, and the built
-  package on Node.js 0.4.0, where the scenarios of `tests/functional/` are replayed and the
-  entry points that run outside a bundler are loaded by name (`.github/workflows/test.yml`).
-  It runs for every pull request, and again for the tag before anything is published.
+  you took from a commit message. What the CI checks is not one of these: say that the CI
+  covers it, and whether it passed for the commit you release (or that you could not see its
+  result). The CI (`.github/workflows/test.yml`) runs `npm run build`, tests included, on the
+  Node.js versions that file lists. On Node.js 0.4.0, it replays the scenarios of
+  `tests/functional/` with the CommonJS build, and loads by name the entry points that run
+  outside a bundler. It runs for every pull request and every push to `main`, and again for
+  the tag, before anything is published. Anything else is still something you could not
+  verify: another version of Node.js, another tool, what no scenario exercises.
 
 The list is not complete: report whatever a maintainer would want to be told before their
 name goes on a release. When you find none, say so ("no red flag"): it is part of the

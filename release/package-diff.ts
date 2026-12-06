@@ -19,9 +19,10 @@ const TAR_BLOCK_SIZE = 512
 
 /**
  * The fields of a `package.json` that say nothing to those who install the package: every
- * release changes its version, and its development dependencies are not installed with it.
+ * release changes its version, its development dependencies are not installed with it, and
+ * its `overrides` are only read from the project a package manager runs in.
  */
-const IGNORED_MANIFEST_FIELDS = new Set(['devDependencies', 'version'])
+const IGNORED_MANIFEST_FIELDS = new Set(['devDependencies', 'overrides', 'version'])
 
 /** The files of a package, by their path in the package. */
 export type PackageFiles = Map<string, Buffer>

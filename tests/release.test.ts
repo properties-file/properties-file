@@ -1162,12 +1162,12 @@ describe('package comparison', () => {
 
   it('ignores what says nothing to those who install the package', () => {
     const current = new Map(published)
-    // Another version, other development dependencies, scripts that do not run at install,
-    // fields in another order and layout.
+    // Another version, other development dependencies, overrides, scripts that do not run at
+    // install, fields in another order and layout.
     current.set(
       'package.json',
       Buffer.from(
-        '{\n  "scripts": { "build": "x", "prepare": "y" },\n  "main": "x.js",\n  "name": "scratch",\n  "version": "2.0.0",\n  "devDependencies": { "a": "2.0.0", "b": "1.0.0" }\n}\n'
+        '{\n  "scripts": { "build": "x", "prepare": "y" },\n  "main": "x.js",\n  "name": "scratch",\n  "version": "2.0.0",\n  "devDependencies": { "a": "2.0.0", "b": "1.0.0" },\n  "overrides": { "a": { "c": "3.0.0" } }\n}\n'
       )
     )
     // Other line endings.

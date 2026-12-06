@@ -143,7 +143,7 @@ export const brief = (options: BriefOptions): void => {
     `\n## Files of the package that differ from ${publishedPackageSpec}\n\n` +
       `(The package as \`${PACKAGE_BUILD_COMMAND.join(' ')}\` builds it from this checkout. Line ` +
       'endings are not compared; of `package.json`, neither are the version, the development ' +
-      'dependencies and the scripts that do not run at install.)\n'
+      'dependencies, the `overrides` and the scripts that do not run at install.)\n'
   )
   const [buildCommand, ...buildArguments] = PACKAGE_BUILD_COMMAND
   // The output of the build is not part of the brief: it is only shown if the build fails.
