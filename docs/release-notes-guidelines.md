@@ -37,10 +37,14 @@ Check the published files, not the commit messages:
   behaviour. Making something work that the documentation already promised (a runtime, a way
   to import the package, a value that a public type excluded) is a bug fix. So is a change
   to behaviour that was never documented, such as an ordering: mention it if someone could
-  have relied on it. A public type that returns less than before is a patch too.
-- `minor`: new features that leave existing code working. A feature is what adds to the
-  API: a new export, a new option, or a value that a public type accepts and excluded
-  before, unless the documentation already promised it (a bug fix, above).
+  have relied on it. A public type that can no longer return one of its values is a patch
+  too when code written for the old type still compiles (`string` where it was
+  `string | undefined`), and a major version when it does not (`'#'` where it was
+  `'#' | '!'`: TypeScript refuses a comparison with `'!'`).
+- `minor`: new features that leave existing code working. A feature is whatever adds to the
+  API, such as a new export, a new method or property, a new option, or a value that a
+  public type accepts and excluded before. A value that the documentation already promised
+  is not one (a bug fix, above).
 - `major`: anything that can break existing code, including code that stops compiling: a
   public type that accepts less or returns more than before, declarations that need a newer
   TypeScript, a runtime that is no longer supported. It needs a `### BREAKING CHANGES` section and, when code has to be
@@ -188,7 +192,8 @@ that one reads as an improvement.
 - **A change users can see that no test covers**: for a value the new types accept, the two
   versions differ, and the tests pass with either.
 - **Documented behaviour that changed, or a public type that accepts less or returns more**,
-  in what the commits present as a fix or a refactoring: it may be a breaking change.
+  in what the commits present as a fix or a refactoring: it may be a breaking change. So may
+  a public type that can no longer return one of its values (section 2).
 - **A file of the package that was added, removed or changed with no commit that says why**,
   and any change to what `package.json` gives those who install the package, such as its
   `dependencies`, `peerDependencies` and `optionalDependencies`, `exports` and the other
