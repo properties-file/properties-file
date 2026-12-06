@@ -43,6 +43,14 @@ Check the published files, not the commit messages:
   TypeScript, a runtime that is no longer supported. It needs a `### BREAKING CHANGES` section and, when code has to be
   changed, a migration guide under `docs/migration/`.
 
+Say which level you chose and what makes it that one. When you were asked for a level and the
+changes call for another, lower or higher, say so before you preview anything: a breaking
+change released as a patch breaks code without a warning, and a major version for a fix sends
+users looking for what they have to change. The release command refuses what it can see: a
+`### BREAKING CHANGES` section without a major version, a major version without that section,
+a `### Features` section in a patch. It cannot see a breaking change that the notes describe
+as a fix: that one is yours to catch.
+
 ## 3. Write the notes
 
 The notes are written once and used twice: as the version's entry in `CHANGELOG.md` and as the
@@ -55,14 +63,19 @@ description of its GitHub release.
   version and the new build side by side (the brief says where both are).
 - **One item per change a user can notice.** Several commits for one change are one item; a
   commit that changes nothing for users is no item.
+- **Compare the two ends, not each commit.** What counts is what differs between the published
+  version and the one being released. A change that a later commit undid before the release
+  is nothing: no item, and no red flag. If something is left of it, that is a difference like
+  any other.
 - **Be specific.** Name the function or option in backticks, give the input that failed and
   what happens now, and give numbers with their unit for size and speed. `npm run size`
   measures the sizes against the published version. A size is worth an item when it is the
   point of a change or moves by more than a few percent; when sizes moved in both
   directions, give both or neither.
 - **A change that only a value outside the TypeScript types can reach gets no item.** The
-  types are the contract of the package: what happens for a value they exclude is not
-  promised, and can change in any release. Such a change is a red flag instead (section 4).
+  types are the contract of the package: what happens for a value they exclude was never
+  promised, and can change in any release. It is no red flag either: what is one is code
+  written for such values (section 4).
 - **Leave out** commit hashes, pull request numbers, internal names, and anything about
   tests, tooling or dependencies that does not change the package.
 
@@ -155,12 +168,21 @@ reads as an improvement.
 - **Documented behaviour that changed, or a public type that accepts less or returns more**,
   in what the commits present as a fix or a refactoring: it may be a breaking change.
 - **A file of the package that was added, removed or changed with no commit that says why**,
-  and any change to what `package.json` gives those who install the package
-  (`dependencies`, `exports`, `engines`, `files`…).
+  and any change to what `package.json` gives those who install the package: its
+  `dependencies` and `peerDependencies`, `exports` and the other entry points, `engines`,
+  `files`, a script that runs on install. `devDependencies` and `overrides` are not among
+  them: a package manager reads those from the project it runs in, never from a package it
+  installs.
 - **A size that grew by more than a few percent** with no feature or fix to account for it.
 - **A commit message the code contradicts.**
+- **A version that does not match the changes**: you were asked for another level than the
+  one section 2 gives for them.
 - **Anything you could not verify**, said as such: a runtime you could not run, a statement
-  you took from a commit message.
+  you took from a commit message. What the CI runs is not one of these, so say that the CI
+  covers it: the whole build with its tests on the current Node.js versions, and the built
+  package on Node.js 0.4.0, where the scenarios of `tests/functional/` are replayed and the
+  entry points that run outside a bundler are loaded by name (`.github/workflows/test.yml`).
+  It runs for every pull request, and again for the tag before anything is published.
 
 The list is not complete: report whatever a maintainer would want to be told before their
 name goes on a release. When you find none, say so ("no red flag"): it is part of the
