@@ -162,7 +162,8 @@ npm run release -- patch <<'NOTES'
 - …
 NOTES
 
-# 3. The release: the same command with --confirm, once a maintainer agrees to the notes.
+# 3. The release: the same command with --confirm, once a maintainer agrees to the version
+#    and the notes.
 npm run release -- patch --confirm <<'NOTES'
 …
 NOTES

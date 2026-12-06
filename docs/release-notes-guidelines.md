@@ -43,7 +43,8 @@ Check the published files, not the commit messages:
   TypeScript, a runtime that is no longer supported. It needs a `### BREAKING CHANGES` section and, when code has to be
   changed, a migration guide under `docs/migration/`.
 
-The level comes from the changes, not from what was asked for. When you were asked for a
+The changes decide which level they call for; what was asked for does not, and the level
+that is released differs from it only as the two points below say. When you were asked for a
 level and the changes call for another, stop before you preview anything: tell the maintainer
 which level the changes call for and why, and wait for the one they choose. An explicit
 version (`5.1.0`) counts as asking for the level of the first number it changes. If it is
@@ -89,8 +90,9 @@ description of its GitHub release.
 - **A change that only a value outside the TypeScript types can reach gets no item**, when
   both the published types and the new ones exclude that value. The types are the contract
   of the package: what happens for a value they exclude was never promised, and can change in
-  any release. That it changed is no red flag either. What is one is code, a test or a comment
-  written for such values, whether or not it changes what happens (the first of section 4).
+  any release. That it changed is no red flag either. What is one is code, a test, a comment
+  or documentation written for such values, whether or not it changes what happens (the first
+  of section 4).
   A value that only one of the two accepts is not such a value: what changes for it is a
   change like any other, with the level section 2 gives it.
 - **Leave out** commit hashes, pull request numbers, internal names, and anything about
@@ -169,9 +171,9 @@ announced. Report each of these next to the notes, with its commit and its file 
 them. Do not leave one out because the notes read well without it, and never word a note so
 that one reads as an improvement.
 
-- **Code, tests or comments about values the new types exclude**: "untyped callers", a number
-  where a boolean is declared, `null` where the type has none. The types are the contract of
-  the package, so such code is to be removed, not released as a fix.
+- **Code, tests, comments or documentation about values the new types exclude**: "untyped
+  callers", a number where a boolean is declared, `null` where the type has none. The types
+  are the contract of the package, so such code is to be removed, not released as a fix.
 - **A fix for users that you cannot show**: a commit that is meant to change something for
   the users of the package (section 1 lists what that can be), whatever its type and whichever
   files it changes, and for which you found nothing that changes for a user who stays within
