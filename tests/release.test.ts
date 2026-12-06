@@ -2448,6 +2448,7 @@ describe('release brief', () => {
 const runReleaseCommand = (
   repository: Repository,
   commandArguments: string[],
+  // eslint-disable-next-line unicorn/prefer-options-parameter -- `environment` is the variables of the command, not a set of options the input could join
   input = '',
   environment: Record<string, string> = {}
 ): { status: number | null; output: string; errors: string } => {
@@ -2656,6 +2657,7 @@ const NO_ITEM = 'This section has no item. Give it at least one, or leave the se
  * @returns One string for each problem: the number of its line (`notes` for the notes as a
  *   whole), then what is wrong.
  */
+// eslint-disable-next-line unicorn/prefer-options-parameter -- `rules` is the rules of a repository, not a set of options the release could join
 const problemsOf = (notes: string, context = PATCH_RELEASE, rules = RULES): string[] =>
   findNotesProblems(notes, rules, context).map(
     (problem) => `${String(problem.lineNumber ?? 'notes')}: ${problem.message}`

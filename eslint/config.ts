@@ -521,6 +521,19 @@ export default defineConfig(
       'no-console': 'off',
     },
   },
+  // The downlevel transform works on ts-morph nodes, whose classes are declared with a base that
+  // is an intersection (`class CallExpression extends CallExpressionBase`, where the base is
+  // `Constructor<ArgumentedNode> & … & typeof LeftHandSideExpression`). The rule does not look
+  // for the expected class inside such a base, so it reports every node passed where a `Node` is
+  // expected, although ts-morph did create each of them from a subclass of `Node`. Upstream
+  // answered that this is intended, so the rule cannot be used on ts-morph nodes.
+  // @see https://github.com/typescript-eslint/typescript-eslint/issues/13214
+  {
+    files: TYPESCRIPT_FILES.map((pattern) => `src/build-scripts/downlevel/${pattern}`),
+    rules: {
+      '@typescript-eslint/no-unsafe-class-instance-assignment': 'off',
+    },
+  },
   // Bundler integration plugins (shipped, but Node.js-context by nature: they run inside
   // Node.js-based build tools and legitimately read files). The runtime-agnostic restriction
   // applies to the core library only.
