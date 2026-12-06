@@ -118,6 +118,29 @@ const RESTRICTED_RUNTIME_GLOBALS = [
     'some supported runtimes.',
 }))
 
+/**
+ * No `Boolean` conversion. The types say which values are possible, so a value is compared
+ * with the one that is meant (`=== true`, `!== undefined`, `!== ''`). A conversion only
+ * differs from such a comparison for values the types exclude, which the code does not
+ * handle: the types are the contract of the package. Passed as a callback
+ * (`.filter(Boolean)`), it also drops `''` and `0`, which are a valid key or value and a
+ * valid index.
+ */
+const BOOLEAN_CONVERSION_RESTRICTIONS = [
+  {
+    selector: "CallExpression[callee.name='Boolean']",
+    message:
+      'Compare with the value that is meant instead (`=== true`, `!== undefined`, ' +
+      "`!== ''`): the types are the contract, and values they exclude are not handled.",
+  },
+  {
+    selector: "CallExpression > Identifier.arguments[name='Boolean']",
+    message:
+      'Pass a function that compares with the value that is meant instead ' +
+      "(`(value) => value !== undefined`): `Boolean` also drops `''` and `0`.",
+  },
+]
+
 export default defineConfig(
   // Files to ignore (replaces `.eslintignore`).
   {
@@ -224,18 +247,10 @@ export default defineConfig(
       // all — if it ever does, this rule firing there is the decision point (the helper would
       // add bundle bytes, so shipped code must not silently import it).
       //
-      // No `Boolean()` conversion: the types say which values are possible, so a value is
-      // compared with the one that is meant (`=== true`, `!== undefined`, `!== ''`). A
-      // conversion only differs from such a comparison for values the types exclude, which
-      // the code does not handle: the types are the contract of the package.
+      // The same rule refuses `Boolean` conversions (see BOOLEAN_CONVERSION_RESTRICTIONS).
       'no-restricted-syntax': [
         'error',
-        {
-          selector: "CallExpression[callee.name='Boolean']",
-          message:
-            'Compare with the value that is meant instead (`=== true`, `!== undefined`, ' +
-            "`!== ''`): the types are the contract, and values they exclude are not handled.",
-        },
+        ...BOOLEAN_CONVERSION_RESTRICTIONS,
         {
           selector: 'TryStatement',
           message:
@@ -516,11 +531,12 @@ export default defineConfig(
   // The noThrow error-handling module: the one place allowed to contain try/catch (it is the
   // replacement the TryStatement restriction points everyone else to), and its promise
   // handling must chain `.catch()` rather than await (awaiting would change its sync/async
-  // dual return contract).
+  // dual return contract). The rule that refuses try/catch is set again without that
+  // entry, so that what else it refuses is still refused here.
   {
     files: ['utilities/no-throw.ts'],
     rules: {
-      'no-restricted-syntax': 'off',
+      'no-restricted-syntax': ['error', ...BOOLEAN_CONVERSION_RESTRICTIONS],
       'unicorn/prefer-await': 'off',
       'unicorn/prefer-top-level-await': 'off',
     },

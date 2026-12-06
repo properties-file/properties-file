@@ -234,6 +234,32 @@ describe('PropertiesEditor', () => {
     expect(editor.format()).toBe('key = value')
   })
 
+  it.each(['a=1', 'a : 1', 'a 1', 'a\t1', 'a'])(
+    'update keeps the separator of `%s` as it is written when it changes the key or nothing',
+    (content) => {
+      const unchanged = new PropertiesEditor(content)
+      unchanged.update('a', {})
+      expect(unchanged.format()).toBe(content)
+
+      const renamed = new PropertiesEditor(content)
+      renamed.update('a', { newKey: 'b' })
+      expect(renamed.format()).toBe(content.replace('a', 'b'))
+    }
+  )
+
+  it.each(['a=1', 'a : 1', 'a 1', 'a\t1'])(
+    'update and upsert keep the separator of `%s` as it is written when the value changes',
+    (content) => {
+      const updated = new PropertiesEditor(content)
+      updated.update('a', { newValue: '2' })
+      expect(updated.format()).toBe(content.replace('1', '2'))
+
+      const upserted = new PropertiesEditor(content)
+      upserted.upsert('a', '2')
+      expect(upserted.format()).toBe(content.replace('1', '2'))
+    }
+  )
+
   it('update with escapeUnicode', () => {
     const editor = new PropertiesEditor('key = \u{FC}')
     editor.update('key', { escapeUnicode: true })
