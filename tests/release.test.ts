@@ -3363,6 +3363,79 @@ describe('release notes rules of a repository', () => {
     }
   })
 
+  it('look for what is forbidden in a text read whole: code can run over two lines', () => {
+    const rules = readRepositoryRules()
+    /**
+     * Find what some notes have that is forbidden.
+     *
+     * @param lines - The lines of the notes, after the heading of their section.
+     *
+     * @returns One string for each problem: the number of its line, then what was found there
+     *   or, for another problem, how its message starts.
+     */
+    const forbiddenIn = (lines: string[]): string[] =>
+      findNotesProblems(['### Bug Fixes', '', ...lines].join('\n'), rules, PATCH_RELEASE).map(
+        (problem) =>
+          `${String(problem.lineNumber)}: ${/ Here: (?<found>".*")\.$/.exec(problem.message)?.groups?.found ?? problem.message.slice(0, 28)}`
+      )
+
+    // Code that starts on a line and ends on the next is code on both.
+    expect(
+      forbiddenIn([
+        '- The tag `x',
+        '  @user y` is kept, like `@user',
+        '  #123` and `a` with ``b ` c',
+        '  @user``.',
+      ])
+    ).toStrictEqual([])
+    // What is around it is text, on each of its lines.
+    expect(
+      forbiddenIn(['- The tag `x', '  y` by @user, and', '  @other `z', '  @user` @last.'])
+    ).toStrictEqual(['4: "@user"', '5: "@other"', '6: "@last"'])
+    // The spaces a line ends with are not part of its text: what is before the text is.
+    expect(forbiddenIn(['- See `a', '  bx`@user  ', '  end.'])).toStrictEqual(['4: "@user"'])
+    // Code is code in bold text and in the text of a link too, on a line or over two.
+    expect(
+      forbiddenIn(['- **`@a` b.** See [`@c`](https://example.com), and **x `d', '  @e`**.'])
+    ).toStrictEqual([])
+    // A hash is forbidden in code too, wherever the code ends.
+    expect(forbiddenIn(['- See `x', '  1025b79 y`.'])).toStrictEqual(['4: "1025b79"'])
+    // Code does not run from a text to another: not over a blank line, nor into an item.
+    expect(
+      forbiddenIn(['- One `a', '', '  @user b` two.', '  - Three `c', '- @user d`.'])
+    ).toStrictEqual(['5: "@user"', '7: "@user"'])
+    // The code is what the release writes as code: a backtick in the address of a link
+    // opens none, on a line or over two.
+    expect(
+      forbiddenIn([
+        '- See [the docs](https://example.com/a`b), thanks @one for `this`.',
+        '- See [the docs](https://example.com/a`b), thanks',
+        '  @two for `this`.',
+      ])
+    ).toStrictEqual(['3: "@one"', '5: "@two"'])
+    // What a line starts with is still looked at, and what is said of it comes after a
+    // control character, which is named in the line that is quoted.
+    expect(
+      findNotesProblems(
+        '### Bug Fixes\n\n- Thanks @one\u{7} for `a\n  b`.',
+        {
+          ...rules,
+          forbidden: [...rules.forbidden, { pattern: '^- Thanks', reason: 'No thanks.' }],
+        },
+        PATCH_RELEASE
+      ).map((problem) => `${problem.line}: ${problem.message.slice(0, 40)}`)
+    ).toStrictEqual([
+      '- Thanks @one<U+0007> for `a: This line has a control character (U+000',
+      '- Thanks @one\u{7} for `a: This reads as a mention of a GitHub user',
+      '- Thanks @one\u{7} for `a: No thanks. Here: "- Thanks".',
+    ])
+    // A line that is in no text is read by itself, and what is forbidden comes first.
+    expect(forbiddenIn(['- One', '  - Two `a', '  @user b` three.'])).toStrictEqual([
+      '5: "@user"',
+      '5: This line follows the text o',
+    ])
+  })
+
   it(
     'are checked by a release, dry run or not, before the checkout is looked at',
     () => {
