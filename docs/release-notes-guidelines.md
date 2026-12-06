@@ -33,10 +33,10 @@ Check the published files, not the commit messages:
 
 ## 2. Choose the version
 
-- `patch`: bug fixes and anything else that changes no documented behaviour. Making something
-  work that the documentation already promised (a runtime, a way to import the package) is a
-  bug fix. So is a change to behaviour that was never documented, such as an ordering: mention
-  it if someone could have relied on it.
+- `patch`: bug fixes and anything else that adds nothing to the API and changes no documented
+  behaviour. Making something work that the documentation already promised (a runtime, a way
+  to import the package) is a bug fix. So is a change to behaviour that was never documented,
+  such as an ordering: mention it if someone could have relied on it.
 - `minor`: new features that leave existing code working.
 - `major`: anything that can break existing code, including code that stops compiling: a
   public type that accepts less or returns more than before, declarations that need a newer
@@ -45,7 +45,10 @@ Check the published files, not the commit messages:
 
 The level comes from the changes, not from what was asked for. When you were asked for a
 level and the changes call for another, stop before you preview anything: tell the maintainer
-which level the changes call for and why, and wait for the one they choose.
+which level the changes call for and why, and wait for the one they choose. An explicit
+version (`5.1.0`) is asked for in the same way: its level is that of the first number it
+changes. If it is not the next version of that level, say that too: the command accepts a
+version that skips numbers.
 
 - A level lower than the changes call for cannot be kept, and neither can a major version
   when nothing breaks. The release command refuses the notes of such a release: a
@@ -82,12 +85,13 @@ description of its GitHub release.
   point of a change or moves by more than a few percent; when sizes moved in both
   directions, give both or neither.
 - **A change that only a value outside the TypeScript types can reach gets no item**, when
-  the types of the published version excluded that value already. The types are the contract
+  both the published types and the new ones exclude that value. The types are the contract
   of the package: what happens for a value they exclude was never promised, and can change in
   any release. That it changed is no red flag either. What is one is code, a test or a comment
-  written for such values, whether or not it changes what happens (the first of section 4). A
-  value that the published types accepted and the new ones exclude is another matter: a
-  breaking change (section 2).
+  written for such values, whether or not it changes what happens (the first of section 4).
+  When the types themselves change, it is another matter: a value that the published types
+  accepted and the new ones exclude is a breaking change, and one that the new types accept
+  and the published ones excluded is a feature (section 2).
 - **Leave out** commit hashes, pull request numbers, internal names, and anything about
   tests, tooling or dependencies that does not change the package.
 
@@ -164,7 +168,7 @@ announced. Report each of these next to the notes, with its commit and its file 
 them. Do not leave one out because the notes read well without it, and never word a note so
 that one reads as an improvement.
 
-- **Code, tests or comments about values the types exclude**: "untyped callers", a number
+- **Code, tests or comments about values the new types exclude**: "untyped callers", a number
   where a boolean is declared, `null` where the type has none. The types are the contract of
   the package, so such code is to be removed, not released as a fix.
 - **A fix for users that you cannot show**: a commit that is meant to change something for
@@ -208,7 +212,8 @@ report.
 
 ## 5. Release
 
-1. Run `npm run release -- brief` and read the changes and these guidelines.
+1. Run `npm run release -- brief`, read the changes and these guidelines, and decide whether
+   there is something to release (section 1). If there is not, stop and say so.
 2. Choose the level (section 2). If you were asked for another one, tell the maintainer now
    and wait for the level they choose.
 3. Write the notes and preview the release with them (the command is below). A preview changes
