@@ -119,19 +119,20 @@ const RESTRICTED_RUNTIME_GLOBALS = [
 }))
 
 /**
- * No `Boolean` conversion. The types say which values are possible, so a value is compared
- * with the one that is meant (`=== true`, `!== undefined`, `!== ''`). A conversion only
- * differs from such a comparison for values the types exclude, which the code does not
- * handle: the types are the contract of the package. Passed as a callback
- * (`.filter(Boolean)`, `.some(Boolean)`), it also takes `''` and `0` for a missing value,
- * when they are a valid key or value and a valid index.
+ * No `Boolean` conversion: a value is compared with the one that is meant (`=== true`,
+ * `!== undefined`, `!== ''`). A conversion differs from such a comparison in two ways. It
+ * gives a result for values the types exclude, which the code does not handle: the types are
+ * the contract of the package. And it takes `''` and `0` for a missing value, when they are
+ * a valid key or value and a valid index. Both hold whether `Boolean` is called or passed as
+ * a callback (`.filter(Boolean)`, `.some(Boolean)`).
  */
 const BOOLEAN_CONVERSION_RESTRICTIONS = [
   {
     selector: "CallExpression[callee.name='Boolean']",
     message:
       'Compare with the value that is meant instead (`=== true`, `!== undefined`, ' +
-      "`!== ''`): the types are the contract, and values they exclude are not handled.",
+      "`!== ''`): `Boolean()` takes `''` and `0` for a missing value, and gives a result " +
+      'for values the types exclude, which are not handled.',
   },
   {
     selector: "CallExpression > Identifier.arguments[name='Boolean']",

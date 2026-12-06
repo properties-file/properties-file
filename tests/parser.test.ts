@@ -435,6 +435,30 @@ describe('format() with normalization options', () => {
     expect(result).toBe('key = value\n# comment')
   })
 
+  it('leaves the output as it is for the boolean options set to `false`', () => {
+    const content = '  # note\n\n  a = 1\na = 2\n# lead\nb = 3'
+    const disabled = {
+      deduplicateKeys: false,
+      deduplicateKeysKeepLeadingNodes: false,
+      removeComments: false,
+      removeBlankLines: false,
+      removeLeadingWhitespace: false,
+    }
+    expect(new Properties(content).format(disabled)).toBe(content)
+    // With an option that rebuilds the property lines, which reads `removeLeadingWhitespace`
+    // once more.
+    expect(new Properties(content).format({ ...disabled, separatorChar: ':' })).toBe(
+      '  # note\n\n  a : 1\na : 2\n# lead\nb : 3'
+    )
+    // `deduplicateKeysKeepLeadingNodes` is only read when keys are deduplicated.
+    expect(
+      new Properties(content).format({
+        deduplicateKeys: true,
+        deduplicateKeysKeepLeadingNodes: false,
+      })
+    ).toBe('a = 2\n# lead\nb = 3')
+  })
+
   it('deduplicateKeys keeps only last occurrence', () => {
     const result = new Properties('key = first\nother = x\nkey = second').format({
       deduplicateKeys: true,
