@@ -35,20 +35,30 @@ Check the published files, not the commit messages:
 
 - `patch`: bug fixes and anything else that adds nothing to the API and changes no documented
   behaviour. Making something work that the documentation already promised (a runtime, a way
-  to import the package, a value that a public type excluded) is a bug fix. So is a change
-  to behaviour that was never documented, such as an ordering: mention it if someone could
-  have relied on it. A public type that can no longer return one of its values is a patch
-  too when code written for the old type still compiles (`string` where it was
-  `string | undefined`), and a major version when it does not (`'#'` where it was
-  `'#' | '!'`: TypeScript refuses a comparison with `'!'`).
+  to import the package, a value that a public type did not accept) is a bug fix. So is a
+  change to behaviour that was never documented, such as an ordering: mention it if someone
+  could have relied on it.
 - `minor`: new features that leave existing code working. A feature is whatever adds to the
   API, such as a new export, a new method or property, a new option, or a value that a
-  public type accepts and excluded before. A value that the documentation already promised
+  public type accepts and did not before. A value that the documentation already promised
   is not one (a bug fix, above).
 - `major`: anything that can break existing code, including code that stops compiling: a
-  public type that accepts less or returns more than before, declarations that need a newer
+  public type that accepts less or returns more than before (even a value that the
+  documentation promised), declarations that need a newer
   TypeScript, a runtime that is no longer supported. It needs a `### BREAKING CHANGES` section and, when code has to be
   changed, a migration guide under `docs/migration/`.
+
+"Public" and "the API" are what a user reaches through the entry points that `package.json`
+lists in `exports`. Code that none of them exposes has no level of its own: a change to it
+counts for what it changes there, and for nothing when it changes nothing there.
+
+A public type that no longer returns a value is a patch when the published version never
+returned that value: the type was wider than what the code did. When it did return it, the
+change of behaviour decides the level. When the value is a given string, number or boolean
+(`'!'` in `'#' | '!'`), TypeScript refuses a comparison with it once the type excludes it:
+code stops compiling, and that is a major version. Code that stops compiling only because
+a variable took its type from a result (`let value = get(); value = undefined`) does not
+make a change a major one.
 
 The changes decide which level they call for; what was asked for does not, and the level
 that is released differs from it only as the two points below say. When you were asked for a
@@ -193,7 +203,7 @@ that one reads as an improvement.
   versions differ, and the tests pass with either.
 - **Documented behaviour that changed, or a public type that accepts less or returns more**,
   in what the commits present as a fix or a refactoring: it may be a breaking change. So may
-  a public type that can no longer return one of its values (section 2).
+  a public type that no longer returns a value (section 2).
 - **A file of the package that was added, removed or changed with no commit that says why**,
   and any change to what `package.json` gives those who install the package, such as its
   `dependencies`, `peerDependencies` and `optionalDependencies`, `exports` and the other
