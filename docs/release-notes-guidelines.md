@@ -60,8 +60,9 @@ description of its GitHub release.
   measures the sizes against the published version. A size is worth an item when it is the
   point of a change or moves by more than a few percent; when sizes moved in both
   directions, give both or neither.
-- **A change that only untyped JavaScript can reach** (a value the types do not allow) is
-  worth a short item when what happens changed, and nothing otherwise.
+- **A change that only a value outside the TypeScript types can reach gets no item.** The
+  types are the contract of the package: what happens for a value they exclude is not
+  promised, and can change in any release. Such a change is a red flag instead (section 4).
 - **Leave out** commit hashes, pull request numbers, internal names, and anything about
   tests, tooling or dependencies that does not change the package.
 
@@ -129,14 +130,44 @@ they are not models. For the form only, here is an entry adapted from an earlier
 - Smaller bundles: `Properties` 3.1 kB → 2.9 kB, `PropertiesEditor` 5.1 kB → 4.8 kB (min+gzip).
 ```
 
-## 4. Release
+## 4. Report the red flags
+
+Preparing a release means reading what changed more closely than anyone has since it was
+merged. Some of what you find is not for the users of the package but for its maintainer,
+**before** the release: a change that should be looked at again, or undone, instead of
+announced. Report each of these with its commit and its file, next to the notes. Do not
+leave one out because the notes read well without it, and never word a note so that one
+reads as an improvement.
+
+- **Code, tests or comments about values the types exclude**: "untyped callers", a number
+  where a boolean is declared, `null` where the type has none. The types are the contract of
+  the package, so such code is to be removed, not released as a fix.
+- **A `fix` you cannot show**: no input the types allow gives another result than with the
+  published version.
+- **A change users can see that no test covers**: the two versions differ on something, and
+  the tests pass with either.
+- **Documented behaviour that changed, or a public type that accepts less or returns more**,
+  in what the commits present as a fix or a refactoring: it may be a breaking change.
+- **A file of the package that was added, removed or changed with no commit that says why**,
+  and any change to what `package.json` gives those who install the package
+  (`dependencies`, `exports`, `engines`, `files`…).
+- **A size that grew by more than a few percent** with no feature or fix to account for it.
+- **A commit message the code contradicts.**
+- **Anything you could not verify**, said as such: a runtime you could not run, a statement
+  you took from a commit message.
+
+The list is not complete: report whatever a maintainer would want to be told before their
+name goes on a release. When you find none, say so ("no red flag"): it is part of the
+report.
+
+## 5. Release
 
 1. Run `npm run release -- brief` and read the changes and these guidelines.
 2. Write the notes and preview the release with them (the command is below). A preview changes
    nothing; it does not run the build either, so run `npm run build` yourself if you want to
    know now that the release will get past it.
-3. **Show a maintainer the version and the notes, and wait for their go-ahead.** An agent
-   never confirms a release on its own.
+3. **Show a maintainer the version, the notes and the red flags, and wait for their
+   go-ahead.** An agent never confirms a release on its own.
 4. Run the same command with `--confirm` after the version. It commits, tags and pushes; the
    release workflow then tests, builds and stages the version on npm.
 5. **Tell the maintainer that the version is waiting for them.** It is not public until a
