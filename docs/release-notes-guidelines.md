@@ -48,7 +48,9 @@ level and the changes call for another, stop before you preview anything: tell t
 which level the changes call for and why, and wait for the one they choose. An explicit
 version (`5.1.0`) counts as asking for the level of the first number it changes. If it is
 not the next version of that level (`5.0.8`, `5.1.0` or `6.0.0` after `5.0.7`), stop in the
-same way, even when the level is right: the command accepts a version that skips numbers.
+same way, even when the level is right: say which versions it skips, and wait for the
+version they choose. The command accepts a version that skips numbers, so one that the
+maintainer keeps is a red flag too (section 4).
 
 - A level lower than the changes call for cannot be kept, and neither can a major version
   when nothing breaks. The release command refuses the notes of such a release: a
@@ -89,9 +91,8 @@ description of its GitHub release.
   of the package: what happens for a value they exclude was never promised, and can change in
   any release. That it changed is no red flag either. What is one is code, a test or a comment
   written for such values, whether or not it changes what happens (the first of section 4).
-  When the types themselves change, section 2 decides: a type that accepts less or returns
-  more than the published one is a breaking change, and a type that accepts more is a
-  feature.
+  When the types themselves change, none of this applies: that is a change like any other,
+  with the level section 2 gives it.
 - **Leave out** commit hashes, pull request numbers, internal names, and anything about
   tests, tooling or dependencies that does not change the package.
 
@@ -192,7 +193,7 @@ that one reads as an improvement.
 - **A size that grew by more than a few percent** with no feature or fix to account for it.
 - **A commit message the code contradicts.**
 - **A version higher than the changes call for**: a minor version that the maintainer kept
-  for changes that call for a patch (section 2).
+  for changes that call for a patch, or a version that skips numbers (section 2).
 - **Anything you could not verify**, said as such: a runtime you could not run, a statement
   you took from a commit message. What the CI checks is not one of these: say that the CI
   covers it, and whether it passed for the commit the release is made from (the tip of
