@@ -142,11 +142,14 @@ reads as an improvement.
 - **Code, tests or comments about values the types exclude**: "untyped callers", a number
   where a boolean is declared, `null` where the type has none. The types are the contract of
   the package, so such code is to be removed, not released as a fix.
-- **A `fix` you cannot show**: you looked for what it changes for a user, among everything
-  section 1 lists (a result or an error, the types, where and how the package can be used, a
-  size or a speed), and found nothing that changes for a user who stays within the types. A
-  fix you could not check, because it is for a runtime or a tool you could not run, is not
-  one of these: it is something you could not verify (the last item of this list).
+- **A `fix` of the package you cannot show**: a commit that says it fixes something and
+  changes the source or the files of the package. You looked for what it changes for a user,
+  among everything section 1 lists (a result or an error, the types, where and how the package
+  can be used, a size or a speed), and found nothing that changes for a user who stays within
+  the types. A fix of the tests, the tooling or the CI is not one of these: it changes nothing
+  for users, and is not meant to. Neither is a fix you could not check, because it is for a
+  runtime or a tool you could not run: that one is something you could not verify (the last
+  item of this list).
 - **A change users can see that no test covers**: the two versions differ on something, and
   the tests pass with either.
 - **Documented behaviour that changed, or a public type that accepts less or returns more**,
