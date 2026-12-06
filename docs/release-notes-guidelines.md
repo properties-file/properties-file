@@ -43,16 +43,20 @@ Check the published files, not the commit messages:
   TypeScript, a runtime that is no longer supported. It needs a `### BREAKING CHANGES` section and, when code has to be
   changed, a migration guide under `docs/migration/`.
 
-Say which level you chose and what makes it that one. When you were asked for a level and the
-changes call for another, lower or higher, tell the maintainer before you preview anything,
-and preview with the level they choose then: a breaking change released as a patch breaks
-code without a warning, and a major version for a fix sends users looking for what they have
-to change. If they keep a level that is not the one the changes call for, it is a red flag
-(section 4). The release command refuses what it can see: a `### BREAKING CHANGES` section
-without a major version, a major version without that section, a `### Features` section in
-a patch. It cannot see a change that the notes put under the wrong heading (a breaking
-change or a feature described as a fix), nor a level higher than the changes need (a minor
-version without a feature): those are yours to catch.
+The level comes from the changes, not from what was asked for. When you were asked for a
+level and the changes call for another, stop before you preview anything: tell the maintainer
+which level the changes call for and why, and wait for the one they choose.
+
+- A level lower than the changes call for cannot be kept, and neither can a major version
+  when nothing breaks. The release command refuses the notes of such a release: a
+  `### BREAKING CHANGES` section without a major version, a major version without that
+  section, a `### Features` section in a patch. Never get past it by putting a change under
+  a heading that is not its own, or by leaving it out: say that the level cannot be kept.
+- A minor version for changes that are only fixes can be kept: the command accepts it, and
+  you report it as a red flag (section 4).
+
+The command cannot see a change that the notes put under the wrong heading (a breaking
+change or a feature described as a fix): that is yours to catch.
 
 ## 3. Write the notes
 
@@ -171,8 +175,8 @@ reads as an improvement.
   what the package does. Neither is a fix you could not check, because it is for a runtime or
   a tool you could not run: that one is something you could not verify (the last item of this
   list).
-- **A change users can see that no test covers**: the two versions differ on something, and
-  the tests pass with either.
+- **A change users can see that no test covers**: for a value the types accept, the two
+  versions differ, and the tests pass with either.
 - **Documented behaviour that changed, or a public type that accepts less or returns more**,
   in what the commits present as a fix or a refactoring: it may be a breaking change.
 - **A file of the package that was added, removed or changed with no commit that says why**,
@@ -183,8 +187,8 @@ reads as an improvement.
   those from the project it runs in, not from a package it installs from the registry.
 - **A size that grew by more than a few percent** with no feature or fix to account for it.
 - **A commit message the code contradicts.**
-- **A version that does not match the changes**: the level you are releasing with is not the
-  one section 2 gives for them.
+- **A version higher than the changes call for**: a minor version that the maintainer kept
+  for changes that are only fixes (section 2).
 - **Anything you could not verify**, said as such: a runtime you could not run, a statement
   you took from a commit message. What the CI checks is not one of these: say that the CI
   covers it, and whether it passed for the commit the release is made from (the tip of
@@ -193,8 +197,10 @@ reads as an improvement.
   it replays the scenarios of `tests/functional/` with the CommonJS build, and loads by name
   the entry points that run outside a bundler. It runs for every pull request and every push
   to `main`, and again for the commit of the release when its tag is pushed, before anything
-  is published. Anything else is still something you could not verify: another version of
-  Node.js, another tool, what no scenario exercises.
+  is published. What a change of this release depends on and the CI does not check is still
+  something you could not verify: a fix for another version of Node.js or for a tool, or
+  code that behaves differently on an old runtime and that no scenario of
+  `tests/functional/` exercises.
 
 The list is not complete: report whatever a maintainer would want to be told before their
 name goes on a release. When you find none, say so ("no red flag"): it is part of the
@@ -203,14 +209,16 @@ report.
 ## 5. Release
 
 1. Run `npm run release -- brief` and read the changes and these guidelines.
-2. Write the notes and preview the release with them (the command is below). A preview changes
+2. Choose the level (section 2). If you were asked for another one, tell the maintainer now
+   and wait for the level they choose.
+3. Write the notes and preview the release with them (the command is below). A preview changes
    nothing; it does not run the build either, so run `npm run build` yourself if you want to
    know now that the release will get past it.
-3. **Show a maintainer the version, the notes and the red flags, and wait for their
-   go-ahead.** An agent never confirms a release on its own.
-4. Run the same command with `--confirm` after the version. It commits, tags and pushes; the
+4. **Show a maintainer the version and what makes it that level, the notes and the red
+   flags, and wait for their go-ahead.** An agent never confirms a release on its own.
+5. Run the same command with `--confirm` after the version. It commits, tags and pushes; the
    release workflow then tests, builds and stages the version on npm.
-5. **Tell the maintainer that the version is waiting for them.** It is not public until a
+6. **Tell the maintainer that the version is waiting for them.** It is not public until a
    maintainer of the package approves it on npm with two-factor authentication, after checking
    that its shasum is the one the workflow run gives. `docs/CONTRIBUTING.md` ("Approving a
    version") says how, and what to do when something fails.
