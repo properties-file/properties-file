@@ -28,6 +28,10 @@ type Inline =
       value: string
       /** How many line breaks it is written with: Markdown shows each as a space. */
       lineBreakCount: number
+      /** Where it starts in the text it was read from, at the first of its backticks. */
+      start: number
+      /** Where it ends in that text, after the last of its backticks. */
+      end: number
     }
   | {
       /** Bold text. */
@@ -307,31 +311,6 @@ const findClosingBackticks = (text: string, start: number, length: number): numb
 }
 
 /**
- * Take the inline code out of a line: what is left is its text.
- *
- * @param line - A line of the text of an item.
- *
- * @returns The line without its code, each between as many backticks as open it.
- */
-export const removeInlineCode = (line: string): string => {
-  let text = ''
-  let index = 0
-  let start = line.indexOf('`')
-  while (start !== -1) {
-    let end = start
-    while (line.charAt(end) === '`') {
-      end++
-    }
-    const closingIndex = findClosingBackticks(line, end, end - start)
-    // Backticks that open nothing are text.
-    text += line.slice(index, closingIndex === -1 ? end : start)
-    index = closingIndex === -1 ? end : closingIndex + (end - start)
-    start = line.indexOf('`', index)
-  }
-  return text + line.slice(index)
-}
-
-/**
  * Put what inline code holds in the form Markdown shows it in: on one line, and without one
  * space on each side when it has one on both, which only separates it from its backticks.
  *
@@ -521,6 +500,8 @@ const readInlineFrom = (
           kind: 'code',
           value: cleanInlineCode(code),
           lineBreakCount: code.split('\n').length - 1,
+          start: index,
+          end: closingIndex + (end - index),
         })
         index = closingIndex + (end - index)
       }
@@ -621,6 +602,40 @@ export const findAddresses = (text: string): string[] => {
       return inline.kind === 'bold' ? collect(inline.content) : []
     })
   return collect(readInline(text))
+}
+
+/**
+ * Take the inline code out of a text: what is left is what it says. The code is what the
+ * release writes as code: a backtick in the address of a link opens none.
+ *
+ * @param text - A text of an item, whose lines can be several, or a line of one.
+ *
+ * @returns The text without its code and the backticks around it. It has the lines of the
+ *   text: of code that runs over several lines, the line breaks are left.
+ */
+export const removeInlineCode = (text: string): string => {
+  /**
+   * Find where the code is in what a text is made of.
+   *
+   * @param inlines - What the text, or a part of it, is made of.
+   *
+   * @returns Where each code starts and ends in the text, in order.
+   */
+  const collect = (inlines: Inline[]): { start: number; end: number }[] =>
+    inlines.flatMap((inline) => {
+      if (inline.kind === 'code') {
+        return { start: inline.start, end: inline.end }
+      }
+      return inline.kind === 'bold' || inline.kind === 'link' ? collect(inline.content) : []
+    })
+  let rest = ''
+  let index = 0
+  const codes = collect(readInline(text))
+  for (const { start, end } of codes) {
+    rest += text.slice(index, start) + text.slice(start, end).replaceAll(/[^\n]/g, '')
+    index = end
+  }
+  return rest + text.slice(index)
 }
 
 /**
