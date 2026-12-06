@@ -142,8 +142,10 @@ reads as an improvement.
 - **Code, tests or comments about values the types exclude**: "untyped callers", a number
   where a boolean is declared, `null` where the type has none. The types are the contract of
   the package, so such code is to be removed, not released as a fix.
-- **A `fix` you cannot show**: no input the types allow gives another result than with the
-  published version.
+- **A `fix` you cannot show**: nothing the types allow gives another result than with the
+  published version, on any runtime the package supports, and no code that uses the types
+  compiles differently either. A fix for a runtime or a tool you could not run is not one
+  of these: it is something you could not verify (the last item of this list).
 - **A change users can see that no test covers**: the two versions differ on something, and
   the tests pass with either.
 - **Documented behaviour that changed, or a public type that accepts less or returns more**,

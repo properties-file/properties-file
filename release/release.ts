@@ -634,7 +634,7 @@ export const release = (options: ReleaseOptions): string => {
             'it changes anything.',
           `   Next: check the notes above against ${GUIDELINES_PATH} ` +
             `(\`npm run release -- ${BRIEF_COMMAND}\` prints it with what changed), then show a ` +
-            'maintainer the version, the notes and the red flags (section 4 of the guidelines), ' +
+            'maintainer the version, the notes and the red flags the guidelines ask for, ' +
             'and wait for their go-ahead.',
           `   To release: the same command with ${CONFIRM_OPTION} after the version. The ` +
             'maintainer will then have to approve the version on npm.',

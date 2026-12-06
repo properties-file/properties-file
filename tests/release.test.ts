@@ -1757,7 +1757,7 @@ describe('release', () => {
       [
         '✅ Dry run of v1.2.4 complete, nothing was changed.',
         '   Not checked by a dry run: that `npm run build` passes without changing a file, and that the package differs from the published one. The release checks both before it changes anything.',
-        '   Next: check the notes above against docs/release-notes-guidelines.md (`npm run release -- brief` prints it with what changed), then show a maintainer the version, the notes and the red flags (section 4 of the guidelines), and wait for their go-ahead.',
+        '   Next: check the notes above against docs/release-notes-guidelines.md (`npm run release -- brief` prints it with what changed), then show a maintainer the version, the notes and the red flags the guidelines ask for, and wait for their go-ahead.',
         '   To release: the same command with --confirm after the version. The maintainer will then have to approve the version on npm.',
       ].join('\n')
     )
