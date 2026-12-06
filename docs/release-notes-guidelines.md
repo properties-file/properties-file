@@ -144,9 +144,9 @@ reads as an improvement.
   the package, so such code is to be removed, not released as a fix.
 - **A `fix` you cannot show**: you looked for what it changes for a user, among everything
   section 1 lists (a result or an error, the types, where and how the package can be used, a
-  size or a speed), and found nothing that code written within the types can observe. A fix
-  you could not check, because it is for a runtime or a tool you could not run, is not one of
-  these: it is something you could not verify (the last item of this list).
+  size or a speed), and found nothing that changes for a user who stays within the types. A
+  fix you could not check, because it is for a runtime or a tool you could not run, is not
+  one of these: it is something you could not verify (the last item of this list).
 - **A change users can see that no test covers**: the two versions differ on something, and
   the tests pass with either.
 - **Documented behaviour that changed, or a public type that accepts less or returns more**,
