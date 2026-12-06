@@ -66,11 +66,12 @@ description of its GitHub release.
   version and the new build side by side (the brief says where both are).
 - **One item per change a user can notice.** Several commits for one change are one item; a
   commit that changes nothing for users is no item.
-- **Compare the two ends, not each commit.** What counts is what differs between the last
-  release and the one being prepared: in the files of the package for the notes, and in the
-  whole repository (source, tests, comments) for the red flags. A change that a later commit
-  undid entirely before the release is nothing: no item, and no red flag. If anything is left
-  of it, in the package or in the repository, that is a difference like any other.
+- **Judge each change by what is left of it at the end.** What counts is what differs between
+  the last release and the one being prepared: in the files of the package for the notes;
+  for the red flags, in the package and in the rest of the repository (source, tests,
+  comments). Read the commits to find these differences and to say where each one comes
+  from. A change that a later commit undid entirely before the release is nothing: no item,
+  and no red flag. If anything is left of it, that is a difference like any other.
 - **Be specific.** Name the function or option in backticks, give the input that failed and
   what happens now, and give numbers with their unit for size and speed. `npm run size`
   measures the sizes against the published version. A size is worth an item when it is the
@@ -79,9 +80,10 @@ description of its GitHub release.
 - **A change that only a value outside the TypeScript types can reach gets no item**, when
   the types of the published version excluded that value already. The types are the contract
   of the package: what happens for a value they exclude was never promised, and can change in
-  any release. Such a change is no red flag either: the red flag is code written for such
-  values (section 4). A value that the published types accepted and the new ones exclude is
-  another matter: a breaking change (section 2).
+  any release. That it changed is no red flag either. What is one is code, a test or a comment
+  written for such values, whether or not it changes what happens (the first of section 4). A
+  value that the published types accepted and the new ones exclude is another matter: a
+  breaking change (section 2).
 - **Leave out** commit hashes, pull request numbers, internal names, and anything about
   tests, tooling or dependencies that does not change the package.
 
@@ -185,13 +187,14 @@ reads as an improvement.
   one section 2 gives for them.
 - **Anything you could not verify**, said as such: a runtime you could not run, a statement
   you took from a commit message. What the CI checks is not one of these: say that the CI
-  covers it, and whether it passed for the commit you release (or that you could not see its
-  result). The CI (`.github/workflows/test.yml`) runs `npm run build`, tests included, on the
-  Node.js versions that file lists. On Node.js 0.4.0, it replays the scenarios of
-  `tests/functional/` with the CommonJS build, and loads by name the entry points that run
-  outside a bundler. It runs for every pull request and every push to `main`, and again for
-  the tag, before anything is published. Anything else is still something you could not
-  verify: another version of Node.js, another tool, what no scenario exercises.
+  covers it, and whether it passed for the commit the release is made from (the tip of
+  `main`), or that you could not see its result. The CI (`.github/workflows/test.yml`) runs
+  `npm run build`, tests included, on the Node.js versions that file lists. On Node.js 0.4.0,
+  it replays the scenarios of `tests/functional/` with the CommonJS build, and loads by name
+  the entry points that run outside a bundler. It runs for every pull request and every push
+  to `main`, and again for the commit of the release when its tag is pushed, before anything
+  is published. Anything else is still something you could not verify: another version of
+  Node.js, another tool, what no scenario exercises.
 
 The list is not complete: report whatever a maintainer would want to be told before their
 name goes on a release. When you find none, say so ("no red flag"): it is part of the
