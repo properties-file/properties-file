@@ -3392,6 +3392,12 @@ describe('release notes rules of a repository', () => {
     expect(
       forbiddenIn(['- The tag `x', '  y` by @user, and', '  @other `z', '  @user` @last.'])
     ).toStrictEqual(['4: "@user"', '5: "@other"', '6: "@last"'])
+    // The spaces a line ends with are not part of its text: what is before the text is.
+    expect(forbiddenIn(['- See `a', '  bx`@user  ', '  end.'])).toStrictEqual(['4: "@user"'])
+    // Code is code in bold text and in the text of a link too, on a line or over two.
+    expect(
+      forbiddenIn(['- **`@a` b.** See [`@c`](https://example.com), and **x `d', '  @e`**.'])
+    ).toStrictEqual([])
     // A hash is forbidden in code too, wherever the code ends.
     expect(forbiddenIn(['- See `x', '  1025b79 y`.'])).toStrictEqual(['4: "1025b79"'])
     // Code does not run from a text to another: not over a blank line, nor into an item.
