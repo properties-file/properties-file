@@ -52,7 +52,7 @@ which level the changes call for and why, and wait for the one they choose.
   `### BREAKING CHANGES` section without a major version, a major version without that
   section, a `### Features` section in a patch. Never get past it by putting a change under
   a heading that is not its own, or by leaving it out: say that the level cannot be kept.
-- A minor version for changes that are only fixes can be kept: the command accepts it, and
+- A minor version for changes that call for a patch can be kept: the command accepts it, and
   you report it as a red flag (section 4).
 
 The command cannot see a change that the notes put under the wrong heading (a breaking
@@ -160,9 +160,9 @@ they are not models. For the form only, here is an entry adapted from an earlier
 Preparing a release means reading what changed more closely than anyone has since it was
 merged. Some of what you find is not for the users of the package but for its maintainer,
 **before** the release: a change that should be looked at again, or undone, instead of
-announced. Report each of these with its commit and its file, next to the notes. Do not
-leave one out because the notes read well without it, and never word a note so that one
-reads as an improvement.
+announced. Report each of these next to the notes, with its commit and its file when it has
+them. Do not leave one out because the notes read well without it, and never word a note so
+that one reads as an improvement.
 
 - **Code, tests or comments about values the types exclude**: "untyped callers", a number
   where a boolean is declared, `null` where the type has none. The types are the contract of
@@ -188,7 +188,7 @@ reads as an improvement.
 - **A size that grew by more than a few percent** with no feature or fix to account for it.
 - **A commit message the code contradicts.**
 - **A version higher than the changes call for**: a minor version that the maintainer kept
-  for changes that are only fixes (section 2).
+  for changes that call for a patch (section 2).
 - **Anything you could not verify**, said as such: a runtime you could not run, a statement
   you took from a commit message. What the CI checks is not one of these: say that the CI
   covers it, and whether it passed for the commit the release is made from (the tip of

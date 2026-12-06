@@ -145,9 +145,10 @@ A release is made for the users of the package, with notes written for them.
 [`release-notes-guidelines.md`](./release-notes-guidelines.md) says when a release is worth
 making and what its notes say. The whole process can be run by an AI agent; two steps stay with
 a maintainer: agreeing to the notes, and approving the version on npm. Whoever prepares the
-release shows the maintainer the notes together with the **red flags** the guidelines list:
-what they found that should be looked at again before it is released, or "no red flag". A
-maintainer who is shown notes without them asks for them before agreeing.
+release shows the maintainer the version and what makes it that level, and the notes together
+with the **red flags** the guidelines list: what they found that should be looked at again
+before it is released, or "no red flag". A maintainer who is shown notes without them asks
+for them before agreeing.
 
 ```bash
 # 1. What changed since the last release, and the guidelines.
