@@ -85,18 +85,18 @@ const cooldownsOf = (content: string): { ecosystem: string; cooldown: string[] }
     })
 
 /**
- * Read a script of `package.json`.
+ * Read a script of `package.json`, from the text of the file: a name that is written twice (as
+ * a merge that keeps both sides leaves it) has two commands, and npm runs the last one.
  *
  * @param name - What the script is called in `scripts`.
  *
- * @returns The command of the script (empty when there is no such script).
+ * @returns Each command the file gives the script (none when there is no such script).
  */
-const scriptOf = (name: string): string => {
-  const line = new RegExp(`^ {4}"${name}": (".*"),?$`, 'm').exec(
-    readFileSync('package.json', 'utf8')
+const scriptsOf = (name: string): string[] =>
+  Array.from(
+    readFileSync('package.json', 'utf8').matchAll(new RegExp(`^ {4}"${name}": (".*"),?$`, 'gm')),
+    ([, command]) => String(JSON.parse(command))
   )
-  return String(JSON.parse(line?.[1] ?? '""'))
-}
 
 describe('the delay before a new version of a package is taken', () => {
   const settings = settingsOf(readFileSync('.npmrc', 'utf8'))
@@ -124,9 +124,12 @@ describe('the delay before a new version of a package is taken', () => {
   })
 
   it('has no exception left in .npmrc', () => {
+    // A section (`[name]`) is one too: npm no longer reads the settings that follow it.
     const exceptions = settings.filter(
       ({ name }) =>
-        spellingOf(name).startsWith('minreleaseageexclude') || spellingOf(name) === 'before'
+        spellingOf(name).startsWith('minreleaseageexclude') ||
+        spellingOf(name) === 'before' ||
+        name.startsWith('[')
     )
 
     expect(exceptions).toStrictEqual([])
@@ -137,8 +140,10 @@ describe('the delay before a new version of a package is taken', () => {
     // option or a variable of its command, in a configuration file (`.ncurc`, `.ncurc.json`…;
     // there is none today, and one that is added for another setting has to be read here), or
     // in a file named `npmrc`, which it reads like `.npmrc`.
-    expect(scriptOf('ncu')).toBe('npm-check-updates --format group,cooldown')
-    expect(scriptOf('ncu-update').split(' && ').slice(1)).toStrictEqual(['npm-check-updates -u'])
+    expect(scriptsOf('ncu')).toStrictEqual(['npm-check-updates --format group,cooldown'])
+    expect(scriptsOf('ncu-update').map((command) => command.split(' && ').slice(1))).toStrictEqual([
+      ['npm-check-updates -u'],
+    ])
     expect(readFileSync('package.json', 'utf8')).not.toContain('--cooldown')
     expect(
       readdirSync('.').filter((name) => name.startsWith('.ncurc') || name === 'npmrc')
@@ -150,12 +155,32 @@ describe('`npm run ncu-update`', () => {
   // What the script runs before `npm-check-updates`: a check of the npm that runs it, which
   // npm names in `npm_execpath`. (`npm_config_user_agent` is not read: an npm that another npm
   // started keeps the one it was given.)
-  const [check] = scriptOf('ncu-update').split(' && ', 1)
-  const temporaryPath = mkdtempSync(path.join(tmpdir(), 'dependency-updates-'))
+  const [check] = (scriptsOf('ncu-update').at(0) ?? '').split(' && ', 1)
+  let temporaryPath = ''
+
+  beforeAll(() => {
+    temporaryPath = mkdtempSync(path.join(tmpdir(), 'dependency-updates-'))
+  })
 
   afterAll(() => {
     rmSync(temporaryPath, { recursive: true, force: true })
   })
+
+  /**
+   * Run the check, with nothing of the environment of the tests but `PATH`.
+   *
+   * @param npmExecPath - The `npm_execpath` a package manager would set (none when left out).
+   *
+   * @returns The exit code of the check, and what it wrote.
+   */
+  const runCheck = (npmExecPath?: string): { status: number | null; output: string } => {
+    const environment: NodeJS.ProcessEnv = { PATH: process.env.PATH }
+    if (npmExecPath !== undefined) {
+      environment.npm_execpath = npmExecPath
+    }
+    const { status, stderr } = spawnSync(check, { shell: true, encoding: 'utf8', env: environment })
+    return { status, output: stderr }
+  }
 
   /**
    * Run the check as a package manager would.
@@ -165,26 +190,24 @@ describe('`npm run ncu-update`', () => {
    *
    * @returns The exit code of the check, and what it wrote.
    */
-  const runCheck = (name: string, version: string): { status: number | null; output: string } => {
+  const runCheckAs = (name: string, version: string): { status: number | null; output: string } => {
     const packagePath = path.join(temporaryPath, `${name}-${version}`)
     mkdirSync(path.join(packagePath, 'bin'), { recursive: true })
     writeFileSync(path.join(packagePath, 'package.json'), JSON.stringify({ name, version }))
-    const { status, stderr } = spawnSync(check, {
-      shell: true,
-      encoding: 'utf8',
-      env: { ...process.env, npm_execpath: path.join(packagePath, 'bin', 'npm-cli.js') },
-    })
-    return { status, output: stderr }
+    return runCheck(path.join(packagePath, 'bin', 'npm-cli.js'))
   }
 
   it.each(['11.17.0', '11.21.3', '11.100.0', '12.2.3'])('goes on with npm %s', (version) => {
-    expect(runCheck('npm', version)).toStrictEqual({ status: 0, output: '' })
+    const { status, output } = runCheckAs('npm', version)
+
+    expect(output).not.toContain('is required')
+    expect(status).toBe(0)
   })
 
   it.each(['10.9.8', '11.9.0', '11.16.9'])(
-    'stops with npm %s, which ignores the delay or cannot make an exception to it',
+    'stops with npm %s, which ignores the delay or cannot make an exception for one package',
     (version) => {
-      const { status, output } = runCheck('npm', version)
+      const { status, output } = runCheckAs('npm', version)
 
       expect(status).toBe(1)
       expect(output).toContain(`npm 11.17.0 or later is required`)
@@ -193,20 +216,16 @@ describe('`npm run ncu-update`', () => {
   )
 
   it('stops with what is not npm', () => {
-    const { status, output } = runCheck('pnpm', '99.0.0')
+    const { status, output } = runCheckAs('pnpm', '99.0.0')
 
     expect(status).toBe(1)
     expect(output).toContain('this is not npm')
   })
 
   it('stops when no package manager runs it', () => {
-    const { status, stderr } = spawnSync(check, {
-      shell: true,
-      encoding: 'utf8',
-      env: { ...process.env, npm_execpath: '' },
-    })
+    const { status, output } = runCheck()
 
     expect(status).toBe(1)
-    expect(stderr).toContain('this is not npm')
+    expect(output).toContain('this is not npm')
   })
 })

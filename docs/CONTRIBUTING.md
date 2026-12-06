@@ -481,10 +481,10 @@ What the delay does not cover:
   whatever their age, so a version that was merged stays until another one replaces it. The
   delay keeps new versions out for a while, and does nothing else.
 - **npm before 11.10.0**, which ignores the setting. npm 10, which the Node.js version of
-  `.nvmrc` comes with, does so without a word; npm 11.0 to 11.9 only warn about a setting they
-  do not know. `npm run ncu-update` therefore stops when the npm that runs it is older than
-  11.17.0, the first version that also has the exception described under
-  [An urgent security fix](#an-urgent-security-fix). Nothing checks the other commands
+  `.nvmrc` comes with, does so without a word, as do npm 11.0 and 11.1; npm 11.2 to 11.9 only
+  warn about a setting they do not know. `npm run ncu-update` therefore stops when the npm
+  that runs it is older than 11.17.0, the first version that also has the exception described
+  under [An urgent security fix](#an-urgent-security-fix). Nothing checks the other commands
   (`npm install`, `npm audit fix`, `npm update <package>`): look at `npm --version` before any
   command that changes `package-lock.json`. Current Node.js 24 releases come with such an npm.
   For another Node.js, `npm install --global npm@<version>` installs one: name a version that
@@ -507,7 +507,7 @@ npm --version                               # 11.17.0 or later
 npm run ncu                                 # What can be updated, and what the delay holds back
 npm run ncu-update -- --reject typescript   # Write the new versions to package.json
 npm install                                 # Update package-lock.json and node_modules
-npm audit fix                               # Take the fixed versions of what has an advisory
+npm audit fix                               # Take the fixes (exit code 1 while an advisory is left)
 npm run build                               # The gate
 ```
 
@@ -531,11 +531,12 @@ Five things to know:
 - **The packages that come with the dependencies stay at the version of the lockfile** until
   an update of a dependency or `npm audit fix` moves them, since `npm update` is not run for
   all of them at once. `npm update <package>` updates one of them, within what its dependents
-  accept.
-- **`npm audit fix` can leave a vulnerable copy of a package under another package**
-  (`node_modules/<a>/node_modules/<b>` in the lockfile) although a fixed version that `<a>`
-  accepts is already at the root. Removing that entry from the `packages` of
-  `package-lock.json`, then running `npm install`, makes npm choose again for `<a>`.
+  accept: the copy at the root of `node_modules`, and no other.
+- **`npm audit fix` and `npm update <package>` can leave a copy of a package under another
+  package** (`node_modules/<a>/node_modules/<b>` in the lockfile), vulnerable or only older,
+  although a version that `<a>` accepts is at the root. Removing that entry from the
+  `packages` of `package-lock.json`, then running `npm install`, makes npm choose again for
+  `<a>`, which then uses the copy at the root.
 - **`npm audit fix --force` is never run**, although `npm audit` suggests it: it replaces a
   dependency of `package.json` with another major version, which today means an older Jest.
 
@@ -566,22 +567,24 @@ command:
 ```bash
 npm --version   # 11.17.0 or later
 
-# What the new version changes, before it is installed (this only downloads the two versions):
-npm diff --diff=<package>@<installed version> --diff=<package>@<fixed version> --min-release-age=0
+# The version to take. For a dependency of package.json, it is the fixed version. For a
+# package that came with one (it is not in package.json), npm takes the newest version its
+# dependents accept, which can be newer than the fixed one: `npm view <package> time` lists
+# the versions and their dates.
+#
+# What that version changes, before it is installed (this only downloads the two versions):
+npm diff --diff=<package>@<installed version> --diff=<package>@<new version> --min-release-age=0
 
 # A dependency of package.json:
-npm install <package>@<fixed version> --min-release-age-exclude=<package>
+npm install <package>@<new version> --min-release-age-exclude=<package>
 
-# A package that came with one (it is not in package.json). npm takes the newest version its
-# dependents accept, which can be newer than the fixed one (`npm view <package> time` lists
-# the versions and their dates): that newest version is the one to read with `npm diff`.
+# A package that came with one:
 npm update <package> --min-release-age-exclude=<package>
 ```
 
 The delay is what gives others the time to look at a version before it runs here, so look at
-this one yourself, and check that it is the version the advisory names as fixed.
-`--min-release-age=0` would lift the delay for every package: keep it for `npm diff`, which
-installs nothing.
+this one yourself, and check that it has the fix the advisory describes. `--min-release-age=0`
+would lift the delay for every package: keep it for `npm diff`, which installs nothing.
 
 The packages the new version depends on still wait their 7 days, which matters for packages
 that are published together. When the new version needs one of them, npm stops with `ETARGET`
@@ -590,30 +593,37 @@ and names it. When it is optional, npm says nothing: `@swc/core` comes with a
 `--min-release-age-exclude=@swc/core` alone, npm writes the new `@swc/core` to the lockfile and
 removes every one of those packages from it. Name them in the exception too, with one option
 for each or with a pattern: `--min-release-age-exclude='@swc/core*'`, and for `rollup`,
-`--min-release-age-exclude=rollup --min-release-age-exclude='@rollup/*'`.
+`--min-release-age-exclude=rollup --min-release-age-exclude='@rollup/*'`. A pattern lets in
+every package it matches: each one that the lockfile then has at a version younger than 7
+days is to be read like the first, or, when it only holds a binary, checked to be the version
+of the package it comes with.
 
 Do not add `--package-lock-only` to these commands: npm 11.21.3 then records the new version
 as installed without installing it, and the `npm install` that follows changes nothing.
 
 **Then check that the exception is gone**, and that the fix is in:
 
-- `git diff package-lock.json` changes the packages you named, to the version you read, and
-  removes no package. `git status --short` shows `package-lock.json` (and `package.json` when
-  the package is listed in it) and nothing else.
+- `git diff package-lock.json` moves the packages of the exception to the versions you read,
+  and removes no package. Another package that it moves went to a version that is at least 7
+  days old (`npm view <package> time`): npm chose again for it, within the delay.
+  `git status --short` shows `package-lock.json` (and `package.json` when the package is
+  listed in it) and nothing else.
 - `npm config get min-release-age` prints `7` and `npm config get min-release-age-exclude`
   prints an empty line.
 - The exception is never written in a file: not in `.npmrc` (the test fails on it), not with
   `npm config set`, which writes it in the `.npmrc` of your home directory, for every project
   and for good, and not as an `exclude` in the `cooldown` of `dependabot.yml` (the test fails
   on it too).
-- `npm audit` no longer reports the advisory for the copy that was updated (another copy of
-  the package, under a package that asks for another range, is a case for
-  [Updating](#updating)), and `npm run build` passes.
+- `npm audit` no longer reports the advisory, and `npm run build` passes. When it still
+  reports it, another copy of the package is under another package: `npm update <package>`
+  only updates the copy at the root of `node_modules`, and [Updating](#updating) says what to
+  do with the others.
 
 `npm ci`, `npm install`, `npm audit fix` and `npm update <another package>` leave the fixed
 version alone while it is younger than 7 days. `npm update` without the name of a package
-would put the older version back, one more reason never to run it, and for a dependency of
-`package.json`, `npm update <that package>` stops with `ETARGET` until then.
+would put back the older version of a package that came with a dependency, one more reason
+never to run it. For a dependency of `package.json`, `npm update`, with or without its name,
+stops with `ETARGET` until then.
 
 If Dependabot security updates are enabled for the repository, Dependabot opens the pull
 request for such a fix by itself: its security updates do not wait for the `cooldown`, and

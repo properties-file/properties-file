@@ -141,7 +141,7 @@
     "functional-generate": "npx tsx tests/functional/generate.ts",
     "knip": "knip",
     "ncu": "npm-check-updates --format group,cooldown",
-    "ncu-update": "node -e \"var m={};try{m=require(require('path').resolve(process.env.npm_execpath,'../../package.json'))}catch(e){}var c=m.name==='npm'?String(m.version):'',r='11.17.0';if(c.localeCompare(r,void 0,{numeric:true})<0){console.error('npm '+r+' or later is required to change the dependencies, but this is '+(c?'npm '+c:'not npm')+'. Before 11.10.0, npm ignores the min-release-age delay of .npmrc (npm 10 without a word); before '+r+', it cannot make an exception to it (see Dependency Updates in docs/CONTRIBUTING.md).');process.exit(1)}\" && npm-check-updates -u",
+    "ncu-update": "node -e \"var m={};try{m=require(require('path').resolve(process.env.npm_execpath,'../../package.json'))}catch(e){}var c=m.name==='npm'?String(m.version):'',r='11.17.0';if(c.localeCompare(r,void 0,{numeric:true})<0){console.error('npm '+r+' or later is required to change the dependencies, but this is '+(c?'npm '+c:'not npm')+'. Before 11.10.0, npm ignores the min-release-age delay of .npmrc (npm 10 without a word); before '+r+', it cannot make an exception to it for one package (see Dependency Updates in docs/CONTRIBUTING.md).');process.exit(1)}\" && npm-check-updates -u",
     "performance-clean": "rm -rf performance/published-packages/.cache performance/benchmarks/.results performance/size/.results",
     "prepare": "husky",
     "prettier-write": "prettier --write .",
