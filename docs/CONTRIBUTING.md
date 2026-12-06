@@ -511,11 +511,11 @@ npm audit fix                               # Take the fixed versions of what ha
 npm run build                               # The gate
 ```
 
-Four things to know:
+Five things to know:
 
 - **`typescript` stays at version 6**, which `npm run ncu` keeps offering to replace, hence
   `--reject typescript`. TypeScript 7 has no stable JavaScript API (`npm view typescript@7 main`
-  prints nothing, and its `exports` only has entries under `unstable/`), and `ts-jest` and
+  prints nothing, and its `exports` has no API outside `unstable/`), and `ts-jest` and
   `typescript-eslint` both need one: the hold ends when
   `npm view ts-jest peerDependencies.typescript` and
   `npm view typescript-eslint peerDependencies.typescript` print ranges that include the new
@@ -525,8 +525,13 @@ Four things to know:
   write a new one, as `"lockfileVersion": 3` and with another `type-fest` (0.21.3) at the root
   of `node_modules`, which the declarations of `eslint-import-context` then pick up, and the
   typecheck of `eslint/` fails. A lockfile that changed version is the sign that this
-  happened: restore it from git and run `npm install` again. npm 10 also removes from the
-  lockfile the `libc` field that npm 11 writes for the packages built for one C library.
+  happened: restore it from git and run `npm install` again. An older npm (10.9.8 and 11.9.0
+  do) also removes from the lockfile the `libc` field that a current one writes for the
+  packages built for one C library.
+- **The packages that come with the dependencies stay at the version of the lockfile** until
+  an update of a dependency or `npm audit fix` moves them, since `npm update` is not run for
+  all of them at once. `npm update <package>` updates one of them, within what its dependents
+  accept.
 - **`npm audit fix` can leave a vulnerable copy of a package under another package**
   (`node_modules/<a>/node_modules/<b>` in the lockfile) although a fixed version that `<a>`
   accepts is already at the root. Removing that entry from the `packages` of
@@ -535,10 +540,11 @@ Four things to know:
   dependency of `package.json` with another major version, which today means an older Jest.
 
 What `npm audit` still reports after that is one of two things. A fix that is younger than 7
-days, which `npm audit fix` leaves out without saying so: the next update takes it once it is
-old enough, and [An urgent security fix](#an-urgent-security-fix) is for the one that cannot
-wait. Or a fix outside the range a dependent accepts: it waits for that dependent, or gets an
-entry under [Dependency Overrides](#dependency-overrides) when it cannot wait.
+days, which `npm audit fix` leaves out, and not always with a warning: the next update takes
+it once it is old enough, and [An urgent security fix](#an-urgent-security-fix) is for the
+one that cannot wait. Or a fix outside the range a dependent accepts: it waits for that
+dependent, or gets an entry under [Dependency Overrides](#dependency-overrides) when it
+cannot wait.
 
 ### An urgent security fix
 
@@ -566,7 +572,9 @@ npm diff --diff=<package>@<installed version> --diff=<package>@<fixed version> -
 # A dependency of package.json:
 npm install <package>@<fixed version> --min-release-age-exclude=<package>
 
-# A package that came with one (it is not in package.json):
+# A package that came with one (it is not in package.json). npm takes the newest version its
+# dependents accept, which can be newer than the fixed one (`npm view <package> time` lists
+# the versions and their dates): that newest version is the one to read with `npm diff`.
 npm update <package> --min-release-age-exclude=<package>
 ```
 
@@ -576,17 +584,22 @@ this one yourself, and check that it is the version the advisory names as fixed.
 installs nothing.
 
 The packages the new version depends on still wait their 7 days, which matters for packages
-that are published together. `@swc/core`, for one, comes with a `@swc/core-<platform>` package
-of the same version for each platform, as optional dependencies: with
+that are published together. When the new version needs one of them, npm stops with `ETARGET`
+and names it. When it is optional, npm says nothing: `@swc/core` comes with a
+`@swc/core-<platform>` package of the same version for each platform, and with
 `--min-release-age-exclude=@swc/core` alone, npm writes the new `@swc/core` to the lockfile and
-removes every one of those packages from it, without a word. Name them in the exception too,
-with one option for each or with a pattern (`--min-release-age-exclude='@swc/core*'`).
+removes every one of those packages from it. Name them in the exception too, with one option
+for each or with a pattern: `--min-release-age-exclude='@swc/core*'`, and for `rollup`,
+`--min-release-age-exclude=rollup --min-release-age-exclude='@rollup/*'`.
+
+Do not add `--package-lock-only` to these commands: npm 11.21.3 then records the new version
+as installed without installing it, and the `npm install` that follows changes nothing.
 
 **Then check that the exception is gone**, and that the fix is in:
 
-- `git diff package-lock.json` changes the version of the packages you named, and removes no
-  package. `git status --short` shows `package-lock.json` (and `package.json` when the package
-  is listed in it) and nothing else.
+- `git diff package-lock.json` changes the packages you named, to the version you read, and
+  removes no package. `git status --short` shows `package-lock.json` (and `package.json` when
+  the package is listed in it) and nothing else.
 - `npm config get min-release-age` prints `7` and `npm config get min-release-age-exclude`
   prints an empty line.
 - The exception is never written in a file: not in `.npmrc` (the test fails on it), not with
@@ -603,7 +616,10 @@ would put the older version back, one more reason never to run it, and for a dep
 `package.json`, `npm update <that package>` stops with `ETARGET` until then.
 
 If Dependabot security updates are enabled for the repository, Dependabot opens the pull
-request for such a fix by itself: its security updates do not wait for the `cooldown`.
+request for such a fix by itself: its security updates do not wait for the `cooldown`, and
+neither does any other package such an update brings, since Dependabot then runs npm with
+`--min-release-age=0`. Read the `package-lock.json` of such a pull request as above before
+merging it.
 
 ## Dependency Overrides
 

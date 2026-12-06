@@ -7,7 +7,10 @@
  * same number of days, and fail on an exception that was committed: the exception made for an
  * urgent fix is an option of one command, and never stays in a file.
  */
-import { readdirSync, readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 
 /** The fewest days a new version waits. */
 const MINIMUM_DAYS = 7
@@ -41,6 +44,17 @@ const settingsOf = (content: string): { name: string; value: string }[] =>
     })
 
 /**
+ * Reduce the name of a setting to what `npm-check-updates` knows it by. npm reads
+ * `min-release-age` and no other spelling, but `npm-check-updates` reads `.npmrc` by itself
+ * and takes `min_release_age`, `MIN-RELEASE-AGE` and `minReleaseAge` for the same setting.
+ *
+ * @param name - The name of a setting, as `settingsOf` returns it.
+ *
+ * @returns The name in lower case, without its dashes and underscores.
+ */
+const spellingOf = (name: string): string => name.toLowerCase().replaceAll(/[-_]/g, '')
+
+/**
  * Read the `cooldown` of each entry of a `dependabot.yml` file, as prettier formats it.
  *
  * @param content - The content of the file.
@@ -58,23 +72,41 @@ const cooldownsOf = (content: string): { ecosystem: string; cooldown: string[] }
       const ecosystems = lines.flatMap(
         (line) => /^ {4}package-ecosystem: (.*)$/.exec(line)?.[1] ?? []
       )
-      const start = lines.findIndex((line) => /^ {4}cooldown:$/.test(line))
-      const after = start === -1 ? [] : lines.slice(start + 1)
-      const end = after.findIndex((line) => !/^ {6}/.test(line))
-      return {
-        ecosystem: ecosystems.join(', ').replaceAll("'", ''),
-        cooldown: (end === -1 ? after : after.slice(0, end)).map((line) => line.trim()),
-      }
+      // Every `cooldown` of the entry: one that is written twice is not the rule it looks like.
+      const cooldown = lines.flatMap((line, index) => {
+        if (!/^ {4}cooldown:$/.test(line)) {
+          return []
+        }
+        const after = lines.slice(index + 1)
+        const end = after.findIndex((next) => !/^ {6}/.test(next))
+        return (end === -1 ? after : after.slice(0, end)).map((next) => next.trim())
+      })
+      return { ecosystem: ecosystems.join(', ').replaceAll("'", ''), cooldown }
     })
+
+/**
+ * Read a script of `package.json`.
+ *
+ * @param name - What the script is called in `scripts`.
+ *
+ * @returns The command of the script (empty when there is no such script).
+ */
+const scriptOf = (name: string): string => {
+  const line = new RegExp(`^ {4}"${name}": (".*"),?$`, 'm').exec(
+    readFileSync('package.json', 'utf8')
+  )
+  return String(JSON.parse(line?.[1] ?? '""'))
+}
 
 describe('the delay before a new version of a package is taken', () => {
   const settings = settingsOf(readFileSync('.npmrc', 'utf8'))
   const dependabot = readFileSync('.github/dependabot.yml', 'utf8')
-  const delays = settings.filter(({ name }) => name === 'min-release-age')
+  const delays = settings.filter(({ name }) => spellingOf(name) === 'minreleaseage')
   const days = Number(delays.at(0)?.value)
 
   it('is set once for npm, to 7 days or more', () => {
-    // A second line would be the one npm reads.
+    // A second line would be the one npm reads, and a line in another spelling the one
+    // `npm-check-updates` reads.
     expect(delays).toStrictEqual([{ name: 'min-release-age', value: String(days) }])
     expect(days).toBeGreaterThanOrEqual(MINIMUM_DAYS)
   })
@@ -93,7 +125,8 @@ describe('the delay before a new version of a package is taken', () => {
 
   it('has no exception left in .npmrc', () => {
     const exceptions = settings.filter(
-      ({ name }) => name.startsWith('min-release-age-exclude') || name === 'before'
+      ({ name }) =>
+        spellingOf(name).startsWith('minreleaseageexclude') || spellingOf(name) === 'before'
     )
 
     expect(exceptions).toStrictEqual([])
@@ -101,9 +134,79 @@ describe('the delay before a new version of a package is taken', () => {
 
   it('is not set aside for npm-check-updates', () => {
     // `npm-check-updates` reads the delay of `.npmrc` unless it is given one of its own: as an
-    // option of a script, or in a configuration file (`.ncurc`, `.ncurc.json`…). There is no
-    // such file today; one that is added for another setting has to be read here.
+    // option or a variable of its command, in a configuration file (`.ncurc`, `.ncurc.json`…;
+    // there is none today, and one that is added for another setting has to be read here), or
+    // in a file named `npmrc`, which it reads like `.npmrc`.
+    expect(scriptOf('ncu')).toBe('npm-check-updates --format group,cooldown')
+    expect(scriptOf('ncu-update').split(' && ').slice(1)).toStrictEqual(['npm-check-updates -u'])
     expect(readFileSync('package.json', 'utf8')).not.toContain('--cooldown')
-    expect(readdirSync('.').filter((name) => name.startsWith('.ncurc'))).toStrictEqual([])
+    expect(
+      readdirSync('.').filter((name) => name.startsWith('.ncurc') || name === 'npmrc')
+    ).toStrictEqual([])
+  })
+})
+
+describe('`npm run ncu-update`', () => {
+  // What the script runs before `npm-check-updates`: a check of the npm that runs it, which
+  // npm names in `npm_execpath`. (`npm_config_user_agent` is not read: an npm that another npm
+  // started keeps the one it was given.)
+  const [check] = scriptOf('ncu-update').split(' && ', 1)
+  const temporaryPath = mkdtempSync(path.join(tmpdir(), 'dependency-updates-'))
+
+  afterAll(() => {
+    rmSync(temporaryPath, { recursive: true, force: true })
+  })
+
+  /**
+   * Run the check as a package manager would.
+   *
+   * @param name - The name of the package manager.
+   * @param version - Its version.
+   *
+   * @returns The exit code of the check, and what it wrote.
+   */
+  const runCheck = (name: string, version: string): { status: number | null; output: string } => {
+    const packagePath = path.join(temporaryPath, `${name}-${version}`)
+    mkdirSync(path.join(packagePath, 'bin'), { recursive: true })
+    writeFileSync(path.join(packagePath, 'package.json'), JSON.stringify({ name, version }))
+    const { status, stderr } = spawnSync(check, {
+      shell: true,
+      encoding: 'utf8',
+      env: { ...process.env, npm_execpath: path.join(packagePath, 'bin', 'npm-cli.js') },
+    })
+    return { status, output: stderr }
+  }
+
+  it.each(['11.17.0', '11.21.3', '11.100.0', '12.2.3'])('goes on with npm %s', (version) => {
+    expect(runCheck('npm', version)).toStrictEqual({ status: 0, output: '' })
+  })
+
+  it.each(['10.9.8', '11.9.0', '11.16.9'])(
+    'stops with npm %s, which ignores the delay or cannot make an exception to it',
+    (version) => {
+      const { status, output } = runCheck('npm', version)
+
+      expect(status).toBe(1)
+      expect(output).toContain(`npm 11.17.0 or later is required`)
+      expect(output).toContain(`this is npm ${version}`)
+    }
+  )
+
+  it('stops with what is not npm', () => {
+    const { status, output } = runCheck('pnpm', '99.0.0')
+
+    expect(status).toBe(1)
+    expect(output).toContain('this is not npm')
+  })
+
+  it('stops when no package manager runs it', () => {
+    const { status, stderr } = spawnSync(check, {
+      shell: true,
+      encoding: 'utf8',
+      env: { ...process.env, npm_execpath: '' },
+    })
+
+    expect(status).toBe(1)
+    expect(stderr).toContain('this is not npm')
   })
 })
