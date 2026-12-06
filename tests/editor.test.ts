@@ -234,7 +234,7 @@ describe('PropertiesEditor', () => {
     expect(editor.format()).toBe('key = value')
   })
 
-  it.each(['a=1', 'a : 1', 'a 1', 'a\t1', 'a'])(
+  it.each(['a=1', 'a : 1', 'a= 1', 'a :1', 'a 1', 'a\t1', 'a'])(
     'update keeps the separator of `%s` as it is written when it changes the key or nothing',
     (content) => {
       const unchanged = new PropertiesEditor(content)
@@ -247,7 +247,7 @@ describe('PropertiesEditor', () => {
     }
   )
 
-  it.each(['a=1', 'a : 1', 'a 1', 'a\t1'])(
+  it.each(['a=1', 'a : 1', 'a= 1', 'a :1', 'a 1', 'a\t1'])(
     'update and upsert keep the separator of `%s` as it is written when the value changes',
     (content) => {
       const updated = new PropertiesEditor(content)
