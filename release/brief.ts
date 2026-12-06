@@ -81,7 +81,8 @@ const listCommits = (commits: GitCommit[]): string[] =>
  *
  * @param options - Where to look and how to report.
  *
- * @throws If the package cannot be built or packed, or if the guidelines cannot be read.
+ * @throws If the package cannot be built or packed, if an `npm pack` had to be stopped (that of
+ *   the published version too), or if the guidelines cannot be read.
  */
 export const brief = (options: BriefOptions): void => {
   const { directoryPath, log } = options
@@ -152,7 +153,7 @@ export const brief = (options: BriefOptions): void => {
     throw new Error(`🚨 ${build.failure}`)
   }
   const keptPath = mkdtempSync(path.join(tmpdir(), 'release-brief-'))
-  const comparison = compareWithPublishedPackage(workspace, publishedPackageSpec, keptPath)
+  const comparison = compareWithPublishedPackage(workspace, publishedPackageSpec, { keptPath })
   if (comparison.difference === undefined) {
     log(
       `⚠️  ${publishedPackageSpec} could not be fetched, so the package was not compared with ` +

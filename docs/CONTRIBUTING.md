@@ -289,7 +289,8 @@ the working tree has uncommitted changes.
 2. Runs `npm run build`, and stops if the build fails or changes a file.
 3. Stops if the files of the package are the same as in the version on npm (compared as in
    the brief): there is then nothing to release. If that version cannot be fetched, it says so
-   and goes on.
+   and goes on. If npm does not end within 10 minutes when it packs either package, it is
+   stopped and so is the command (the brief does the same).
 4. Bumps the version in `package.json` and `package-lock.json`.
 5. Adds the version's entry to `CHANGELOG.md`: a heading with the compare link and the date
    (UTC), then the notes as they are written from what was read of them (see above). Prettier
