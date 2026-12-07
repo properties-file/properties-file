@@ -14,6 +14,60 @@ import { runCommand } from './workspace'
 
 import type { Workspace } from './workspace'
 
+/**
+ * The option of Node.js that `npm pack` runs with from Node.js 24: V8 then generates no machine
+ * code, so that none of its worker threads is compiling some when npm ends. npm ends with
+ * `process.exit()`, which can hang forever in Node.js
+ * (https://github.com/nodejs/node/issues/64274): it waits for V8's worker threads to stop, while
+ * one of them waits for the main thread to collect the heap, which it no longer does. With the
+ * compilers that Node.js 24 has on by default (Maglev, and Sparkplug on those threads),
+ * `npm pack` hung so on a busy machine, after writing its archive, about once in 250 packs.
+ * npm's code gains little from machine code in the second a pack takes. The option also turns
+ * WebAssembly off, and with it the `fetch` of Node.js, which npm does not use to pack.
+ *
+ * Node.js fixed this on its main branch in November 2026
+ * (https://github.com/nodejs/node/pull/66171); Node.js 24.23.0 and 26.14.0 do not have the fix.
+ * Remove this option once the versions of Node.js the release and its tests run on all have it.
+ */
+const PACK_NODE_OPTION = '--jitless'
+
+/**
+ * The first major version of Node.js that `npm pack` gets {@link PACK_NODE_OPTION} on. Node.js
+ * 22 has the compilers that lead to the hang off (since 22.9, which turned Maglev off again),
+ * and the option only makes it print a warning (about WebAssembly), which would start every
+ * message of a pack that fails.
+ */
+const PACK_NODE_OPTION_FIRST_MAJOR_VERSION = 24
+
+/**
+ * How many seconds an `npm pack` can run before it is stopped: 10 minutes. Far longer than a
+ * pack takes, even from a registry that does not answer (npm gives up on it after a few minutes
+ * of retries): only there so that a pack that never ends cannot hold a release forever.
+ */
+const PACK_TIMEOUT_SECONDS = 600
+
+/**
+ * Get the `NODE_OPTIONS` that `npm pack` runs with.
+ *
+ * @param callerOptions - The `NODE_OPTIONS` of whoever runs the release, which are kept.
+ * @param nodeVersion - The version of Node.js that runs the release (`24.1.0`), which is taken
+ *   for the one npm runs on.
+ *
+ * @returns The options: those of the caller, followed from Node.js 24 by the one that keeps
+ *   npm from hanging as it ends (see {@link PACK_NODE_OPTION}).
+ */
+export const getPackNodeOptions = (
+  callerOptions: string | undefined,
+  nodeVersion: string = process.versions.node
+): string | undefined => {
+  if (Number(nodeVersion.split('.', 1)[0]) < PACK_NODE_OPTION_FIRST_MAJOR_VERSION) {
+    return callerOptions
+  }
+  return callerOptions === undefined || callerOptions === ''
+    ? PACK_NODE_OPTION
+    : `${callerOptions} ${PACK_NODE_OPTION}`
+}
+
 /** The size of a tar block: a header takes one, and a file's content is padded to whole ones. */
 const TAR_BLOCK_SIZE = 512
 
@@ -48,6 +102,19 @@ export type PackageComparison = {
   difference: PackageDifference | undefined
   /** Why the published version could not be fetched, when it could not. */
   failure: string
+}
+
+/** What {@link compareWithPublishedPackage} can be asked for. */
+export type ComparisonOptions = {
+  /**
+   * A directory to leave the files of the two packages in, under `published` and `current`,
+   * for whoever wants to look at a difference. Nothing is kept when left out.
+   */
+  keptPath?: string
+  /** How many seconds each `npm pack` can run before it is stopped, when not 10 minutes. */
+  timeoutSeconds?: number
+  /** The version of Node.js to take for the one npm runs on (see {@link getPackNodeOptions}). */
+  nodeVersion?: string
 }
 
 /**
@@ -298,20 +365,30 @@ export const describePackageDifference = (difference: PackageDifference): string
  * @param workspace - The repository of the package.
  * @param publishedPackageSpec - What `npm pack` fetches as the published version
  *   (`<name>@<version>`).
- * @param keptPath - A directory to leave the files of the two packages in, under `published`
- *   and `current`, for whoever wants to look at a difference. Nothing is kept when left out.
+ * @param options - Where to keep the files of the two packages, and how to run `npm pack` when
+ *   not as a release does.
  *
  * @returns The comparison. A published version that cannot be fetched (it is not on npm, or
  *   npm cannot be reached) is not an error: the comparison then has no difference and says why.
  *
- * @throws If the package of the repository cannot be packed.
+ * @throws If the package of the repository cannot be packed, or if an `npm pack` had to be
+ *   stopped: a published version that was not compared because npm hung is not one that could
+ *   not be fetched.
  */
 export const compareWithPublishedPackage = (
   workspace: Workspace,
   publishedPackageSpec: string,
-  keptPath?: string
+  options: ComparisonOptions = {}
 ): PackageComparison => {
+  const { keptPath, timeoutSeconds = PACK_TIMEOUT_SECONDS, nodeVersion } = options
   const temporaryPath = mkdtempSync(path.join(tmpdir(), 'release-package-'))
+  const packWorkspace = {
+    ...workspace,
+    environment: {
+      ...workspace.environment,
+      NODE_OPTIONS: getPackNodeOptions(workspace.environment.NODE_OPTIONS, nodeVersion),
+    },
+  }
   /**
    * Pack a package into a directory of its own and read the archive.
    *
@@ -323,24 +400,39 @@ export const compareWithPublishedPackage = (
   const pack = (directoryName: string, packageSpecs: string[]): PackageFiles | string => {
     const destinationPath = path.join(temporaryPath, directoryName)
     mkdirSync(destinationPath)
-    const result = runCommand(workspace, 'npm', [
-      'pack',
-      ...packageSpecs,
-      // Without the `prepack` and `postpack` scripts of the package: the package is packed as
-      // it is. (npm runs its `prepare` script all the same.)
-      '--ignore-scripts',
-      // An archive is written even when npm itself was asked for a dry run.
-      '--dry-run=false',
-      // A registry that does not answer is given up on after half a minute per attempt,
-      // not the five minutes npm waits by default.
-      '--fetch-timeout=30000',
-      // The delay `.npmrc` sets before a new version of a package is taken (`min-release-age`)
-      // is for the code of others: without this, npm refuses the published version of this very
-      // package for 7 days after its release, and the comparison is skipped.
-      '--min-release-age=0',
-      '--pack-destination',
-      destinationPath,
-    ])
+    const result = runCommand(
+      packWorkspace,
+      'npm',
+      [
+        'pack',
+        ...packageSpecs,
+        // Without the `prepack` and `postpack` scripts of the package: the package is packed as
+        // it is. (npm 9 and 10 run its `prepare` script all the same.)
+        '--ignore-scripts',
+        // An archive is written even when npm itself was asked for a dry run.
+        '--dry-run=false',
+        // A registry that does not answer is given up on after half a minute per attempt,
+        // not the five minutes npm waits by default.
+        '--fetch-timeout=30000',
+        // The delay `.npmrc` sets before a new version of a package is taken (`min-release-age`)
+        // is for the code of others: without this, npm refuses the published version of this very
+        // package for 7 days after its release, and the comparison is skipped.
+        '--min-release-age=0',
+        '--pack-destination',
+        destinationPath,
+      ],
+      false,
+      undefined,
+      timeoutSeconds
+    )
+    if (result.isTimedOut) {
+      // Not something to look into: the archive is usually written, and npm did not end. What
+      // to run again is the release or the brief, not this pack, whose directory is removed.
+      throw new Error(
+        `🚨 ${result.failure}. npm can hang as it ends: run the same \`npm run release\` ` +
+          'command again.'
+      )
+    }
     if (!result.isSuccess) {
       return result.failure
     }

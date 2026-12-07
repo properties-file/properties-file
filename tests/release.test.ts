@@ -10,7 +10,7 @@
  * network. `release/` is outside of `src/`, so it is not part of the coverage threshold: these
  * tests are what exercises its error branches.
  */
-import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import childProcess, { execFileSync, spawn, spawnSync } from 'node:child_process'
 import {
   chmodSync,
   mkdirSync,
@@ -47,11 +47,14 @@ import {
 } from '../release/notes-rules'
 import {
   comparePackageFiles,
+  compareWithPublishedPackage,
   describePackageDifference,
+  getPackNodeOptions,
   isSamePackage,
   readPackageArchive,
 } from '../release/package-diff'
 import { explainDryRun, parseReleaseArguments, release, USAGE } from '../release/release'
+import { createWorkspace, runCommand } from '../release/workspace'
 
 import type { BriefOptions } from '../release/brief'
 import type { NotesContext, NotesProblem, NotesRules } from '../release/notes-rules'
@@ -1412,7 +1415,15 @@ const packPackage = (directoryPath: string, destinationPath: string): string => 
   const archiveName = execFileSync(
     'npm',
     ['pack', '--ignore-scripts', '--pack-destination', destinationPath],
-    { cwd: directoryPath, env: ENVIRONMENT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }
+    {
+      cwd: directoryPath,
+      // As the release packs (see `PACK_NODE_OPTION` in release/package-diff.ts): from
+      // Node.js 24, npm can otherwise hang as it exits on a busy machine, about once in 250
+      // packs.
+      env: { ...ENVIRONMENT, NODE_OPTIONS: getPackNodeOptions(process.env.NODE_OPTIONS) },
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }
   ).trim()
   return path.join(destinationPath, archiveName)
 }
@@ -1542,16 +1553,17 @@ const createRepository = (
 }
 
 /**
- * Write an executable git hook.
+ * Write an executable shell script: a git hook, or a command that stands in for a real one.
  *
- * @param hooksPath - The hooks directory of the repository the hook is for.
- * @param name - The hook's name (`pre-commit`, `update`, …).
- * @param script - The shell commands of the hook.
+ * @param directoryPath - Where the script goes: the hooks directory of a repository, or a
+ *   directory of the `PATH`.
+ * @param name - The name of the script (`pre-commit`, `update`, `npm`…).
+ * @param script - Its shell commands.
  */
-const writeHook = (hooksPath: string, name: string, script: string): void => {
-  mkdirSync(hooksPath, { recursive: true })
-  writeFileSync(path.join(hooksPath, name), `#!/bin/sh\n${script}\n`)
-  chmodSync(path.join(hooksPath, name), 0o755)
+const writeScript = (directoryPath: string, name: string, script: string): void => {
+  mkdirSync(directoryPath, { recursive: true })
+  writeFileSync(path.join(directoryPath, name), `#!/bin/sh\n${script}\n`)
+  chmodSync(path.join(directoryPath, name), 0o755)
 }
 
 /**
@@ -1654,7 +1666,7 @@ describe('release', () => {
       commitFile(repository, 'feature.txt', 'feat(parser): add a thing')
       pushMain(repository)
       // The release commit skips the pre-commit hook (in this repository, the build).
-      writeHook(repository.hooksPath, 'pre-commit', 'exit 1')
+      writeScript(repository.hooksPath, 'pre-commit', 'exit 1')
       // Only the release tag is pushed, even with a setting that pushes every reachable tag.
       git(repository.workPath, 'config', 'push.followTags', 'true')
       // The branch is pushed to `main`, even with a setting that maps it to another name.
@@ -2194,7 +2206,7 @@ describe('release', () => {
       const repository = createRepository()
       const stateBefore = getState(repository)
       // A hook that `--no-verify` does not skip, run once the three files are staged.
-      writeHook(repository.hooksPath, 'prepare-commit-msg', 'exit 1')
+      writeScript(repository.hooksPath, 'prepare-commit-msg', 'exit 1')
 
       expect(() => releaseIn(repository, 'patch')).toThrow(
         /`git commit --no-verify --message "🔖 release v1\.2\.4"` failed[\s\S]*CHANGELOG\.md, package\.json, package-lock\.json were restored, nothing was committed\./
@@ -2212,7 +2224,7 @@ describe('release', () => {
       // The remote refuses the tag only: the push being atomic, the branch must not go through
       // either.
       const rejectTags = 'case "$1" in refs/tags/*) exit 1 ;; esac'
-      writeHook(path.join(repository.originPath, 'hooks'), 'update', rejectTags)
+      writeScript(path.join(repository.originPath, 'hooks'), 'update', rejectTags)
 
       expect(() => releaseIn(repository, 'patch')).toThrow(
         [
@@ -2257,7 +2269,7 @@ describe('release', () => {
       // Undo (on a second repository, where nothing was pushed).
       const otherRepository = createRepository()
       const otherStateBefore = getState(otherRepository)
-      writeHook(path.join(otherRepository.originPath, 'hooks'), 'update', rejectTags)
+      writeScript(path.join(otherRepository.originPath, 'hooks'), 'update', rejectTags)
 
       expect(() => releaseIn(otherRepository, 'patch')).toThrow('To undo, if nothing was pushed:')
 
@@ -2429,6 +2441,198 @@ describe('release brief', () => {
       unlinkSync(path.join(repository.workPath, 'docs', 'release-notes-guidelines.md'))
 
       expect(() => briefIn(repository)).toThrow('release-notes-guidelines.md')
+    },
+    COMMAND_TIMEOUT
+  )
+})
+
+/**
+ * The `NODE_OPTIONS` an `npm pack` of the release gets on the Node.js that runs the tests, from
+ * a caller whose own are `--stack-trace-limit=20`: followed, from Node.js 24, by the option that
+ * keeps npm from hanging as it exits (see `PACK_NODE_OPTION` in release/package-diff.ts).
+ */
+const HOST_PACK_NODE_OPTIONS =
+  Number(process.versions.node.split('.', 1)[0]) >= 24
+    ? '--stack-trace-limit=20 --jitless'
+    : '--stack-trace-limit=20'
+
+/**
+ * Put an `npm` of its own in front of the real one, for the commands run with the environment
+ * this returns.
+ *
+ * @param repository - The scratch repository, whose root gets the directory of that `npm`.
+ * @param script - The shell commands of that `npm`.
+ *
+ * @returns The environment, with `NODE_OPTIONS` set to an option of the caller's.
+ */
+const withFakeNpm = (
+  repository: Repository,
+  script: string
+): Record<string, string | undefined> => {
+  const binPath = path.join(repository.rootPath, 'bin')
+  writeScript(binPath, 'npm', script)
+  return {
+    ...ENVIRONMENT,
+    PATH: `${binPath}${path.delimiter}${process.env.PATH ?? ''}`,
+    NODE_OPTIONS: '--stack-trace-limit=20',
+  }
+}
+
+/**
+ * List the directories the release packs packages in to compare them.
+ *
+ * @returns Their names, in the temporary directory of the tests.
+ */
+const listPackDirectories = (): string[] =>
+  readdirSync(tmpdir()).filter((name) => name.startsWith('release-package-'))
+
+describe('comparison with the published package', () => {
+  it('gives npm the option that keeps Node.js from hanging as it exits, from Node.js 24', () => {
+    expect(getPackNodeOptions(undefined, '24.0.0')).toBe('--jitless')
+    expect(getPackNodeOptions('', '26.14.0')).toBe('--jitless')
+    expect(getPackNodeOptions('--stack-trace-limit=20', '24.23.0')).toBe(
+      '--stack-trace-limit=20 --jitless'
+    )
+    // Before Node.js 24 the option would only add a warning to what npm prints.
+    expect(getPackNodeOptions(undefined, '22.23.1')).toBeUndefined()
+    expect(getPackNodeOptions('--stack-trace-limit=20', '22.23.1')).toBe('--stack-trace-limit=20')
+    expect(getPackNodeOptions('--stack-trace-limit=20', '9.11.2')).toBe('--stack-trace-limit=20')
+  })
+
+  it(
+    'runs both packs with these options',
+    () => {
+      const repository = createRepository()
+      const logPath = path.join(repository.rootPath, 'node-options.log')
+      // Both packages are "packed" by copying an archive into the destination (the last
+      // argument): what is looked at is what npm is run with.
+      const environment = withFakeNpm(
+        repository,
+        [
+          `echo "$NODE_OPTIONS" >> '${logPath}'`,
+          'for destination; do :; done',
+          `cp '${publishedPackagePath}' "$destination/"`,
+        ].join('\n')
+      )
+      const workspace = createWorkspace(repository.workPath, environment)
+      // As on Node.js 24 and as on Node.js 22, whichever version runs the tests, then as a
+      // release compares: on the version that runs them.
+      const comparisons = [
+        compareWithPublishedPackage(workspace, publishedPackagePath, { nodeVersion: '24.0.0' }),
+        compareWithPublishedPackage(workspace, publishedPackagePath, { nodeVersion: '22.23.1' }),
+        compareWithPublishedPackage(workspace, publishedPackagePath),
+      ]
+
+      expect(comparisons.map((comparison) => comparison.failure)).toStrictEqual(['', '', ''])
+      // Both packs each time, with the options of the caller kept.
+      expect(readFileSync(logPath, 'utf8').split('\n')).toStrictEqual([
+        '--stack-trace-limit=20 --jitless',
+        '--stack-trace-limit=20 --jitless',
+        '--stack-trace-limit=20',
+        '--stack-trace-limit=20',
+        HOST_PACK_NODE_OPTIONS,
+        HOST_PACK_NODE_OPTIONS,
+        '',
+      ])
+    },
+    COMMAND_TIMEOUT
+  )
+
+  it(
+    'gives each npm pack 10 minutes before it is killed',
+    () => {
+      const repository = createRepository()
+      // Both packages are "packed" by copying an archive into the destination (the last
+      // argument): what is looked at is how npm is run.
+      const environment = withFakeNpm(
+        repository,
+        ['for destination; do :; done', `cp '${publishedPackagePath}' "$destination/"`].join('\n')
+      )
+      const spawnSyncSpy = jest.spyOn(childProcess, 'spawnSync')
+      const comparison = compareWithPublishedPackage(
+        createWorkspace(repository.workPath, environment),
+        publishedPackagePath
+      )
+      const packLimits = spawnSyncSpy.mock.calls
+        .filter(([command]) => command === 'npm')
+        .map((call) => ({ timeout: call[2]?.timeout, killSignal: call[2]?.killSignal }))
+      spawnSyncSpy.mockRestore()
+
+      expect(comparison.failure).toBe('')
+      expect(packLimits).toStrictEqual([
+        { timeout: 600_000, killSignal: 'SIGKILL' },
+        { timeout: 600_000, killSignal: 'SIGKILL' },
+      ])
+    },
+    COMMAND_TIMEOUT
+  )
+
+  it('does not take a command that could not be run for one that was stopped', () => {
+    const repository = createRepository()
+    const result = runCommand(
+      createWorkspace(repository.workPath, ENVIRONMENT),
+      'properties-file-no-such-command',
+      [],
+      false,
+      undefined,
+      5
+    )
+
+    expect(result).toStrictEqual({
+      isSuccess: false,
+      isTimedOut: false,
+      output: '',
+      failure:
+        '`properties-file-no-such-command` failed: ' +
+        'spawnSync properties-file-no-such-command ENOENT',
+    })
+  })
+
+  it(
+    'stops an npm pack that does not end',
+    () => {
+      const repository = createRepository()
+      // npm hangs when it packs the published version (the only pack given a path), as Node.js
+      // can after the archive is written, and like a process that hangs on its way out it does
+      // not end when it is asked to (`trap`). The package of the repository is "packed" by
+      // copying an archive into the destination (the last argument): no real npm, whose time
+      // under load would count against the short limit of the test.
+      const environment = withFakeNpm(
+        repository,
+        [
+          `case "$2" in /*) trap '' TERM; exec sleep 60 ;; esac`,
+          'for destination; do :; done',
+          `cp '${publishedPackagePath}' "$destination/"`,
+        ].join('\n')
+      )
+      const workspace = createWorkspace(repository.workPath, environment)
+      const packDirectoriesBefore = listPackDirectories()
+      const start = performance.now()
+
+      // Not a published version that could not be fetched, which the release goes on without.
+      expect(() =>
+        compareWithPublishedPackage(workspace, publishedPackagePath, {
+          timeoutSeconds: 5,
+        })
+      ).toThrow(
+        'published` failed: it did not end within 5 seconds, and was stopped. ' +
+          'npm can hang as it ends: run the same `npm run release` command again.'
+      )
+
+      // The same for the pack of the package of the repository.
+      withFakeNpm(repository, `trap '' TERM; exec sleep 60`)
+
+      expect(() =>
+        compareWithPublishedPackage(workspace, publishedPackagePath, {
+          timeoutSeconds: 5,
+        })
+      ).toThrow(
+        'current` failed: it did not end within 5 seconds, and was stopped. ' +
+          'npm can hang as it ends: run the same `npm run release` command again.'
+      )
+      expect(performance.now() - start).toBeLessThan(30_000)
+      // The directory the packages were packed in is gone all the same.
+      expect(listPackDirectories()).toStrictEqual(packDirectoriesBefore)
     },
     COMMAND_TIMEOUT
   )

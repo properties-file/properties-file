@@ -35,6 +35,8 @@ export type Workspace = {
 export type CommandResult = {
   /** Whether the command ran and exited with code 0. */
   isSuccess: boolean
+  /** Whether the command was stopped because it ran for longer than it was given. */
+  isTimedOut: boolean
   /** What the command printed to its standard output, unless it was streamed. */
   output: string
   /** Why the command failed, when it did. */
@@ -95,6 +97,17 @@ export const formatCommand = (command: string, commandArguments: string[]): stri
 const MAXIMUM_OUTPUT_LENGTH = 512 * 1024 * 1024
 
 /**
+ * Read what a command printed.
+ *
+ * @param capturedOutput - What `spawnSync` gives as `stdout` or `stderr`: despite its types,
+ *   `null` when the output is streamed, and `undefined` when the command could not be started.
+ *
+ * @returns What was printed, or nothing when nothing was captured.
+ */
+const readCapturedOutput = (capturedOutput: string | null | undefined): string =>
+  capturedOutput ?? ''
+
+/**
  * Run a command and wait for it.
  *
  * @param workspace - Where to run the command.
@@ -103,6 +116,8 @@ const MAXIMUM_OUTPUT_LENGTH = 512 * 1024 * 1024
  * @param shouldStreamOutput - Whether the command prints to the terminal instead of having its
  *   output captured.
  * @param input - What the command reads on its standard input, when it reads something.
+ * @param timeoutSeconds - How many seconds the command can run before it is killed and fails.
+ *   It runs as long as it takes when left out.
  *
  * @returns The outcome of the command.
  */
@@ -111,7 +126,8 @@ export const runCommand = (
   command: string,
   commandArguments: string[],
   shouldStreamOutput = false,
-  input?: string
+  input?: string,
+  timeoutSeconds?: number
 ): CommandResult => {
   const outputMode = shouldStreamOutput ? 'inherit' : 'pipe'
   const result = spawnSync(command, commandArguments, {
@@ -123,19 +139,28 @@ export const runCommand = (
     // command can print by default.
     maxBuffer: MAXIMUM_OUTPUT_LENGTH,
     stdio: [input === undefined ? 'ignore' : 'pipe', outputMode, outputMode],
+    timeout: timeoutSeconds === undefined ? undefined : timeoutSeconds * 1000,
+    // A command that has to be stopped may be stuck where it handles no signal any more, such
+    // as a Node.js process that hangs on its way out.
+    killSignal: 'SIGKILL',
   })
+  const isTimedOut =
+    result.error !== undefined && 'code' in result.error && result.error.code === 'ETIMEDOUT'
   const isSuccess = result.error === undefined && result.status === 0
-  // Streamed output is not captured: `stdout` and `stderr` are `null` then, despite their types.
-  const [output, errorOutput] = shouldStreamOutput ? ['', ''] : [result.stdout, result.stderr]
+  const output = readCapturedOutput(result.stdout)
+  const errorOutput = readCapturedOutput(result.stderr)
   return {
     isSuccess,
+    isTimedOut,
     // Only the end: the leading space of `git status --porcelain` lines is meaningful.
     output: output.trimEnd(),
     failure: isSuccess
       ? ''
       : [
           `\`${formatCommand(command, commandArguments)}\` failed`,
-          result.error?.message ?? errorOutput.trim(),
+          isTimedOut && timeoutSeconds !== undefined
+            ? `it did not end within ${String(timeoutSeconds)} seconds, and was stopped`
+            : (result.error?.message ?? errorOutput.trim()),
         ]
           .filter((part) => part !== '')
           .join(': '),
