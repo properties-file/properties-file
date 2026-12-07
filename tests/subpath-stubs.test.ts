@@ -3,9 +3,10 @@
  * (`src/build-scripts/generate-subpath-stubs.ts`).
  *
  * The generator deletes and writes directories at the package root, so every test runs it on a
- * scratch package in its own temporary directory: a `package.json` with `exports` and `files`,
- * plus the `dist/` files the `exports` targets point to. `src/build-scripts/**` is excluded from
- * coverage, so these tests are the only thing exercising the generator's error branches.
+ * scratch package in its own temporary directory: a `package.json` with `exports`, `files` and
+ * the root `types` field, plus the `dist/` files the `exports` targets point to.
+ * `src/build-scripts/**` is excluded from coverage, so these tests are the only thing exercising
+ * the generator's error branches.
  */
 import {
   existsSync,
@@ -62,18 +63,33 @@ const toExportsEntry = (entryFiles: EntryFiles): Record<string, unknown> => ({
   require: { types: entryFiles.requireTypes, default: entryFiles.requireDefault },
 })
 
-/** The stub the generator writes for the top-level `./editor` subpath of the scratch package. */
+/**
+ * The root `types` field of a scratch package, unless a test gives another one: the declarations
+ * of the ESM build, as in the real `package.json`.
+ */
+const ROOT_TYPES = 'dist/esm/index.d.ts'
+
+/**
+ * The stub the generator writes for the top-level `./editor` subpath of the scratch package:
+ * its `types` in the build that {@link ROOT_TYPES} names.
+ */
 const EDITOR_STUB = {
   main: '../dist/cjs/editor/index.js',
   module: '../dist/esm/editor/index.js',
-  types: '../dist/cjs/editor/index.d.ts',
+  types: '../dist/esm/editor/index.d.ts',
 }
 
 /** The stub the generator writes for the nested `./bundler/webpack` subpath. */
 const WEBPACK_STUB = {
   main: '../../dist/cjs/bundler/webpack.js',
   module: '../../dist/esm/bundler/webpack.js',
-  types: '../../dist/cjs/bundler/webpack.d.ts',
+  types: '../../dist/esm/bundler/webpack.d.ts',
+}
+
+/** The root fields of a scratch `package.json` that a test can choose. */
+type RootFields = {
+  /** The root `types` field; without it, the package has none. */
+  types?: unknown
 }
 
 /** Every scratch package created by the tests, removed in `afterAll`. */
@@ -83,18 +99,27 @@ const temporaryDirectories: string[] = []
  * (Re)write the `package.json` of a scratch package.
  *
  * @param packageJsonPath - The path to the `package.json`.
- * @param exportsMap - The subpath → conditions map to write as `exports`.
+ * @param exportsMap - The subpath → conditions map to write as `exports`. The standard root
+ * entry (`.`) is added to it unless it has one of its own; a root entry that is `undefined`
+ * leaves the package without one.
  * @param files - The directories to write as `files` (what would be published).
+ * @param rootFields - The root `types` field, as the object that holds it: {@link ROOT_TYPES}
+ * unless a test gives another object, and none at all when that object is empty.
  */
 const writePackageJson = (
   packageJsonPath: string,
   exportsMap: Record<string, unknown>,
-  files: string[]
+  files: string[],
+  rootFields?: RootFields
 ): void => {
-  writeFileSync(
-    packageJsonPath,
-    JSON.stringify({ name: 'scratch', exports: exportsMap, files }, undefined, 2)
-  )
+  const rootEntry = toExportsEntry(getEntryFiles('index'))
+  const manifest = {
+    name: 'scratch',
+    ...(rootFields ?? { types: ROOT_TYPES }),
+    exports: { '.': rootEntry, ...exportsMap },
+    files,
+  }
+  writeFileSync(packageJsonPath, JSON.stringify(manifest, undefined, 2))
 }
 
 /**
@@ -218,6 +243,109 @@ describe('legacy subpath resolution stubs (generate-subpath-stubs)', () => {
     // Only the subpath stubs: no stub for "." (served by the root package.json) and nothing
     // at the intermediate `bundler/` level.
     expect(existsSync(path.join(packageRootPath, 'bundler', 'package.json'))).toBe(false)
+  })
+
+  describe('takes the "types" of every stub from the build the root "types" field names', () => {
+    it.each([
+      ['the ESM build', 'dist/esm/index.d.ts', 'esm'],
+      ['the ESM build, written with a leading "./"', './dist/esm/index.d.ts', 'esm'],
+      ['the CommonJS build', 'dist/cjs/index.d.ts', 'cjs'],
+    ])('%s', (_description, rootTypes, build) => {
+      const packageJsonPath = createStandardPackage()
+      writePackageJson(
+        packageJsonPath,
+        {
+          './editor': toExportsEntry(getEntryFiles('editor/index')),
+          './bundler/webpack': toExportsEntry(getEntryFiles('bundler/webpack')),
+        },
+        ['dist', 'editor', 'bundler'],
+        { types: rootTypes }
+      )
+      generateSubpathStubs(packageJsonPath)
+
+      // Only `types` follows the root field: `main` stays the CommonJS build and `module` the
+      // ESM one.
+      expect(readStub(packageJsonPath, 'editor')).toStrictEqual({
+        ...EDITOR_STUB,
+        types: `../dist/${build}/editor/index.d.ts`,
+      })
+      expect(readStub(packageJsonPath, 'bundler/webpack')).toStrictEqual({
+        ...WEBPACK_STUB,
+        types: `../../dist/${build}/bundler/webpack.d.ts`,
+      })
+    })
+  })
+
+  describe('rejects a root "types" field that names the declarations of neither build, deleting nothing', () => {
+    it.each([
+      ['missing', {}, 'undefined'],
+      ['not a string', { types: 1 }, '1'],
+      ['another file', { types: 'dist/index.d.ts' }, '"dist/index.d.ts"'],
+      ['the JavaScript of a build', { types: 'dist/esm/index.js' }, '"dist/esm/index.js"'],
+    ])('%s', (_description, rootFields, shownRootTypes) => {
+      const packageJsonPath = createStandardPackage()
+      generateSubpathStubs(packageJsonPath)
+      writePackageJson(
+        packageJsonPath,
+        {
+          './editor': toExportsEntry(getEntryFiles('editor/index')),
+          './bundler/webpack': toExportsEntry(getEntryFiles('bundler/webpack')),
+        },
+        ['dist', 'editor', 'bundler'],
+        rootFields
+      )
+
+      expect(() => {
+        generateSubpathStubs(packageJsonPath)
+      }).toThrow(
+        `🚨 ${packageJsonPath} "types" (${shownRootTypes}) must name the declarations of ` +
+          'exports["."].import ("./dist/esm/index.d.ts") or of exports["."].require ' +
+          '("./dist/cjs/index.d.ts"): the legacy resolution stubs take their "types" from the ' +
+          'same build'
+      )
+      // The previous stubs are still in place: the check runs before anything is deleted.
+      expect(readStub(packageJsonPath, 'editor')).toStrictEqual(EDITOR_STUB)
+      expect(readStub(packageJsonPath, 'bundler/webpack')).toStrictEqual(WEBPACK_STUB)
+    })
+  })
+
+  describe('rejects a root exports entry the build of the "types" cannot be read from, writing nothing', () => {
+    const editorEntry = toExportsEntry(getEntryFiles('editor/index'))
+
+    it.each([
+      ['missing', undefined],
+      ['a string', './dist/cjs/index.js'],
+    ])('a root entry that is %s', (_description, rootEntry) => {
+      const packageJsonPath = createPackage(
+        { '.': rootEntry, './editor': editorEntry },
+        ['dist', 'editor'],
+        Object.values(getEntryFiles('editor/index'))
+      )
+      expect(() => {
+        generateSubpathStubs(packageJsonPath)
+      }).toThrow(
+        '🚨 exports["."] must be { "import": { … }, "require": { … } } for the legacy resolution stubs'
+      )
+      const editorPath = path.join(path.dirname(packageJsonPath), 'editor')
+      expect(existsSync(editorPath)).toBe(false)
+    })
+
+    it('a root entry without a require condition', () => {
+      const rootFiles = getEntryFiles('index')
+      const packageJsonPath = createPackage(
+        {
+          '.': { import: { types: rootFiles.importTypes, default: rootFiles.importDefault } },
+          './editor': editorEntry,
+        },
+        ['dist', 'editor'],
+        Object.values(getEntryFiles('editor/index'))
+      )
+      expect(() => {
+        generateSubpathStubs(packageJsonPath)
+      }).toThrow('🚨 exports["."].require must be { "types": string, "default": string }')
+      const editorPath = path.join(path.dirname(packageJsonPath), 'editor')
+      expect(existsSync(editorPath)).toBe(false)
+    })
   })
 
   it('replaces previous stubs on regeneration and clears a stale nested stub', () => {
@@ -416,8 +544,8 @@ describe('legacy subpath resolution stubs (generate-subpath-stubs)', () => {
       expect(() => {
         generateSubpathStubs(createEditorPackage(entry))
       }).toThrow(
-        '🚨 exports["./editor"] must be { "import": { … }, "require": { … } } for a legacy ' +
-          'resolution stub'
+        '🚨 exports["./editor"] must be { "import": { … }, "require": { … } } for the legacy ' +
+          'resolution stubs'
       )
     })
 
@@ -491,7 +619,7 @@ describe('legacy subpath resolution stubs (generate-subpath-stubs)', () => {
     const missingTargets: [string, keyof EntryFiles, string][] = [
       ['main', 'requireDefault', '../dist/cjs/editor/index.js'],
       ['module', 'importDefault', '../dist/esm/editor/index.js'],
-      ['types', 'requireTypes', '../dist/cjs/editor/index.d.ts'],
+      ['types', 'importTypes', '../dist/esm/editor/index.d.ts'],
     ]
 
     it.each(missingTargets)('a missing "%s" target', (field, missingFile, relativePath) => {

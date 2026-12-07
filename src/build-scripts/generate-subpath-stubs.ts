@@ -12,15 +12,26 @@
  * This step writes one such folder per subpath at the package root, e.g. `editor/package.json`:
  *
  * ```json
- * { "main": "../dist/cjs/editor/index.js", "module": "../dist/esm/editor/index.js", "types": "../dist/cjs/editor/index.d.ts" }
+ * { "main": "../dist/cjs/editor/index.js", "module": "../dist/esm/editor/index.js", "types": "../dist/esm/editor/index.d.ts" }
  * ```
  *
  * The stubs are derived from the `exports` map on every build (never hand-maintained), so the two
- * cannot drift: `main`/`types` come from the `require` condition (a legacy resolver loads the
- * CommonJS build, and its declarations must describe that build) and `module` from the `import`
- * condition. They are generated files: git-ignored, ESLint/Prettier-ignored, and shipped through
- * the `files` list of `package.json` — which this step verifies, since a stub directory missing
- * from `files` would silently not be published.
+ * cannot drift: `main` comes from the `require` condition (a legacy resolver loads the CommonJS
+ * build) and `module` from the `import` condition. They are generated files: git-ignored,
+ * ESLint/Prettier-ignored, and shipped through the `files` list of `package.json` — which this
+ * step verifies, since a stub directory missing from `files` would silently not be published.
+ *
+ * `types` comes from the build whose declarations the root `types` field of `package.json`
+ * names, because the same legacy resolution reads that field for `properties-file` itself. Each
+ * build has its own copy of the declarations. One of them cannot be loaded twice: the
+ * declaration of `*.properties` modules (`properties-file.d.ts`), which the main entry and the
+ * bundler entries import, declares the same `properties` in both builds. A program that got the
+ * main entry from one build and a bundler entry from the other would not compile unless it sets
+ * `skipLibCheck` (`TS2300: Duplicate identifier 'properties'`), and `// @ts-ignore` cannot
+ * silence an error located in a declaration file. `verify-legacy-types.ts` type-checks every
+ * entry point together once the stubs are written. (A program whose files are not all of the
+ * same module format gets both copies through the `exports` map as well; the stubs have no
+ * part in that.)
  *
  * This step runs once `dist/` is complete (after minification in `build.ts`), so it also verifies
  * that every `main`, `module` and `types` path it is about to write names an existing file. That
@@ -52,7 +63,10 @@ const REGEX_STUB_SUBPATH = /^\.\/[a-z]+(?:\/[a-z]+)*$/
 const DIST_DIRECTORY = 'dist'
 
 /** The keys an `exports` entry may have: one condition per module format, nothing else. */
-const ENTRY_KEYS = ['import', 'require']
+const ENTRY_KEYS = ['import', 'require'] as const
+
+/** A condition of an `exports` entry: the ESM build (`import`) or the CommonJS one (`require`). */
+type Condition = (typeof ENTRY_KEYS)[number]
 
 /** The keys an `import`/`require` condition may have. */
 const CONDITION_KEYS = ['types', 'default']
@@ -74,7 +88,10 @@ type StubManifest = {
   main: string
   /** The ESM entry, for bundlers that read the `module` field (e.g. webpack 4). */
   module: string
-  /** The declarations, for TypeScript's legacy `node10` resolution. */
+  /**
+   * The declarations, for TypeScript's legacy `node10` resolution: those of the build the root
+   * `types` field names (see {@link getTypesCondition}).
+   */
   types: string
 }
 
@@ -166,7 +183,7 @@ const isBuildOutputTarget = (target: string): boolean =>
 const getConditionTarget = (
   subpath: string,
   entry: Record<string, unknown>,
-  condition: 'import' | 'require'
+  condition: Condition
 ): ConditionTarget => {
   const location = `exports["${subpath}"].${condition}`
   const target = entry[condition]
@@ -188,29 +205,90 @@ const getConditionTarget = (
 }
 
 /**
+ * Read both conditions of an `exports` entry, failing loudly on any other shape than
+ * `{ "import": { "types", "default" }, "require": { "types", "default" } }`.
+ *
+ * @param subpath - The `exports` key, for error messages.
+ * @param entry - The `exports` value for that key.
+ *
+ * @returns The declaration and JavaScript files of each condition.
+ *
+ * @throws An error naming the subpath if the entry has any other shape.
+ */
+const getEntryTargets = (subpath: string, entry: unknown): Record<Condition, ConditionTarget> => {
+  if (!isRecord(entry)) {
+    throw new Error(
+      `🚨 exports["${subpath}"] must be { "import": { … }, "require": { … } } for the legacy ` +
+        `resolution stubs`
+    )
+  }
+  rejectUnexpectedKeys(entry, ENTRY_KEYS, `exports["${subpath}"]`)
+  const requireTarget = getConditionTarget(subpath, entry, 'require')
+  const importTarget = getConditionTarget(subpath, entry, 'import')
+  return { import: importTarget, require: requireTarget }
+}
+
+/**
+ * Find the build whose declarations a legacy resolver gets for the package itself: the condition
+ * of the root `exports` entry whose `types` is the file the root `types` field of
+ * `package.json` names. Every stub takes its `types` from that same condition, so a program
+ * resolved the legacy way only ever loads the declarations of one build (see the header).
+ *
+ * @param packageJsonPath - The path to `package.json`, for the error message.
+ * @param rootTypes - The root `types` field of `package.json`.
+ * @param rootEntry - The `exports["."]` value.
+ *
+ * @returns The condition the stubs take their `types` from.
+ *
+ * @throws An error if the root entry has a shape the stubs cannot be derived from, or if the
+ * root `types` field names the declarations of neither of its conditions.
+ */
+const getTypesCondition = (
+  packageJsonPath: string,
+  rootTypes: unknown,
+  rootEntry: unknown
+): Condition => {
+  const rootTargets = getEntryTargets('.', rootEntry)
+  const typesCondition =
+    typeof rootTypes === 'string'
+      ? ENTRY_KEYS.find(
+          (condition) =>
+            path.posix.normalize(rootTargets[condition].types) === path.posix.normalize(rootTypes)
+        )
+      : undefined
+  if (typesCondition === undefined) {
+    throw new Error(
+      `🚨 ${packageJsonPath} "types" (${JSON.stringify(rootTypes)}) must name the declarations ` +
+        `of exports["."].import ("${rootTargets.import.types}") or of exports["."].require ` +
+        `("${rootTargets.require.types}"): the legacy resolution stubs take their "types" from ` +
+        `the same build`
+    )
+  }
+  return typesCondition
+}
+
+/**
  * Compute the stub for one `exports` subpath.
  *
  * @param subpath - The `exports` key (e.g. `./bundler/webpack`).
  * @param entry - The `exports` value for that key.
+ * @param typesCondition - The condition the stub takes its `types` from (see
+ * {@link getTypesCondition}).
  *
  * @returns The stub directory and the `package.json` content pointing back into `dist/`.
  *
  * @throws An error if the key or the entry has a shape the stub cannot be derived from.
  */
-const getSubpathStub = (subpath: string, entry: unknown): SubpathStub => {
+const getSubpathStub = (
+  subpath: string,
+  entry: unknown,
+  typesCondition: Condition
+): SubpathStub => {
   if (!REGEX_STUB_SUBPATH.test(subpath)) {
     throw new Error(`🚨 Unsupported exports key for a legacy resolution stub: "${subpath}"`)
   }
-  if (!isRecord(entry)) {
-    throw new Error(
-      `🚨 exports["${subpath}"] must be { "import": { … }, "require": { … } } for a legacy ` +
-        `resolution stub`
-    )
-  }
-  rejectUnexpectedKeys(entry, ENTRY_KEYS, `exports["${subpath}"]`)
+  const targets = getEntryTargets(subpath, entry)
   const directoryPath = subpath.slice('./'.length)
-  const requireTarget = getConditionTarget(subpath, entry, 'require')
-  const importTarget = getConditionTarget(subpath, entry, 'import')
 
   /**
    * Rewrite a package-root-relative target (`./dist/…`) relative to the stub directory. POSIX
@@ -226,9 +304,9 @@ const getSubpathStub = (subpath: string, entry: unknown): SubpathStub => {
   return {
     directoryPath,
     manifest: {
-      main: toStubRelativePath(requireTarget.default),
-      module: toStubRelativePath(importTarget.default),
-      types: toStubRelativePath(requireTarget.types),
+      main: toStubRelativePath(targets.require.default),
+      module: toStubRelativePath(targets.import.default),
+      types: toStubRelativePath(targets[typesCondition].types),
     },
   }
 }
@@ -292,7 +370,8 @@ const hasOnlyStubFiles = (directoryPath: string): boolean =>
  * next to it.
  *
  * @throws An error, before anything is deleted or written, if an `exports` entry has a shape the
- * stubs cannot be derived from, `files` does not match, a stub would point to a missing file, or
+ * stubs cannot be derived from, the root `types` field names the declarations of neither
+ * condition of the root entry, `files` does not match, a stub would point to a missing file, or
  * an existing stub directory holds anything but previously generated stubs.
  */
 export const generateSubpathStubs = (packageJsonPath: string): void => {
@@ -302,9 +381,14 @@ export const generateSubpathStubs = (packageJsonPath: string): void => {
     throw new Error(`🚨 ${packageJsonPath} has no "exports" map`)
   }
 
+  const typesCondition = getTypesCondition(
+    packageJsonPath,
+    packageJson.types,
+    packageJson.exports['.']
+  )
   const stubs = Object.entries(packageJson.exports)
     .filter(([subpath]) => subpath !== '.')
-    .map(([subpath, entry]) => getSubpathStub(subpath, entry))
+    .map(([subpath, entry]) => getSubpathStub(subpath, entry, typesCondition))
 
   /**
    * The top-level stub directories (`bundler`, `editor`, …) of the current `exports` map: what

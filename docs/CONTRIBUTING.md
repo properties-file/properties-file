@@ -78,6 +78,14 @@ the build also generates one stub `package.json` per subpath at the package root
 `editor/package.json`, whose `main` points to `../dist/cjs/editor/index.js`), derived from the
 `exports` map (`src/build-scripts/generate-subpath-stubs.ts`). The stubs are git-ignored and
 shipped through `files`, which the build checks contains exactly `dist` plus each stub directory.
+A stub's `types` points into the build that the root `types` field names (`dist/esm`), not into
+the one its `main` loads: each build has its own copy of the declaration of `*.properties`
+modules (`properties-file.d.ts`), which the main entry and the bundler entries import, and a
+project that gets the main entry from one build and a bundler entry from the other does not
+compile unless it sets `skipLibCheck` (`Duplicate identifier 'properties'`). The build fails if
+the root `types` field names the declarations of neither condition of the root `exports` entry.
+Once the stubs are written, it type-checks one program that imports every entry point under
+`node10` resolution, without `skipLibCheck` (`src/build-scripts/verify-legacy-types.ts`).
 The generator only accepts subpath keys whose segments are lowercase ASCII letters (`./editor`,
 `./bundler/webpack`; no hyphens, dots, digits, `*` patterns or trailing slash), and entries of
 exactly the
@@ -135,10 +143,11 @@ Every other command needs the dependencies installed, the release commands inclu
 it resolves the subpath entry points (`properties-file/editor`, …) through the generated stub
 `package.json` files described under [Dual output](#dual-output-esm--cjs), so a missing stub, or
 a stub whose `types` cannot be resolved, fails the check (a `types` pointing to another existing
-declaration file does not). Neither tool follows a stub's `main` or `module`; the
-generator itself fails the build if any stub's `main`, `module` or `types` does not point to an
-existing file, and the Node.js 0.4 check (`tests/node-compat/`) loads the non-bundler entry
-points through their stubs' `main`.
+declaration file does not, and `attw` checks one entry point at a time: the build's own type
+check, described under Dual output, is what compiles them together). Neither tool follows a
+stub's `main` or `module`; the generator itself fails the build if any stub's `main`, `module`
+or `types` does not point to an existing file, and the Node.js 0.4 check (`tests/node-compat/`)
+loads the non-bundler entry points through their stubs' `main`.
 
 ## Releasing
 
@@ -520,7 +529,10 @@ Five things to know:
   `typescript-eslint` both need one: the hold ends when
   `npm view ts-jest peerDependencies.typescript` and
   `npm view typescript-eslint peerDependencies.typescript` print ranges that include the new
-  version.
+  version. The build's type check under `node10` resolution
+  (`src/build-scripts/verify-legacy-types.ts`) uses that API as well, with a resolution mode
+  that TypeScript 6 deprecates: it has to work with the new version too, or be replaced, before
+  the hold ends.
 - **`package-lock.json` is updated from the one that is committed.** It is never deleted and
   written again, and `npm update` is never run without the name of a package: both make npm
   write a new one, as `"lockfileVersion": 3` and with another `type-fest` (0.21.3) at the root

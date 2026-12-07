@@ -16,6 +16,7 @@ import { minify_sync as minify } from 'terser'
 
 import { generateSubpathStubs } from './generate-subpath-stubs'
 import { verifyEs5Output } from './verify-es5-output'
+import { verifyLegacyTypes } from './verify-legacy-types'
 
 /** Matches ESM/CJS build files (`.js` and `.d.ts`). */
 const REGEX_ESM_BUILD_FILES = /\.(?:d\.ts|js)$/
@@ -271,6 +272,23 @@ for (const buildDirectoryPath of minifyBuildDirectoryPaths) {
 console.log(`${EOL}🏃 Running build step: generate legacy subpath resolution stubs.${EOL}`)
 
 generateSubpathStubs('package.json')
+
+/**
+ * +------------------------------------------------------------------+
+ * |        Type-check the entry points under legacy resolution       |
+ * +------------------------------------------------------------------+
+ *
+ * One program that imports every entry point at once, resolved as TypeScript's `node10`
+ * resolution does (the root `types` field, and the stubs written above), without
+ * `skipLibCheck`: the declarations of the two builds must not meet in a program resolved that
+ * way — see `verify-legacy-types.ts`.
+ */
+
+console.log(
+  `${EOL}🏃 Running build step: type-check the entry points under legacy resolution.${EOL}`
+)
+
+verifyLegacyTypes('package.json')
 
 /**
  * +------------------------------------------------------------------+
