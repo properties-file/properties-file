@@ -22,16 +22,13 @@
  * step verifies, since a stub directory missing from `files` would silently not be published.
  *
  * `types` comes from the build whose declarations the root `types` field of `package.json`
- * names, because the same legacy resolution reads that field for `properties-file` itself. Each
- * build has its own copy of the declarations. One of them cannot be loaded twice: the
- * declaration of `*.properties` modules (`properties-file.d.ts`), which the main entry and the
- * bundler entries import, declares the same `properties` in both builds. A program that got the
- * main entry from one build and a bundler entry from the other would not compile unless it sets
- * `skipLibCheck` (`TS2300: Duplicate identifier 'properties'`), and `// @ts-ignore` cannot
- * silence an error located in a declaration file. `verify-legacy-types.ts` type-checks every
- * entry point together once the stubs are written. (A program whose files are not all of the
- * same module format gets both copies through the `exports` map as well; the stubs have no
- * part in that.)
+ * names, because the same legacy resolution reads that field for `properties-file` itself: a
+ * project resolved that way gets the main entry and the subpath entry points from the
+ * declarations of the same build. Each build has its own copy of the declarations, except for
+ * the one that cannot be loaded twice: the declaration of `*.properties` modules
+ * (`dist/esm/properties-file.d.ts`, see `build.ts`), which the main entry and the bundler files
+ * of both builds load. `verify-entry-types.ts` type-checks every entry point together once
+ * the stubs are written.
  *
  * This step runs once `dist/` is complete (after minification in `build.ts`), so it also verifies
  * that every `main`, `module` and `types` path it is about to write names an existing file. That

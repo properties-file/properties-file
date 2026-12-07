@@ -79,13 +79,9 @@ the build also generates one stub `package.json` per subpath at the package root
 `exports` map (`src/build-scripts/generate-subpath-stubs.ts`). The stubs are git-ignored and
 shipped through `files`, which the build checks contains exactly `dist` plus each stub directory.
 A stub's `types` points into the build that the root `types` field names (`dist/esm`), not into
-the one its `main` loads: each build has its own copy of the declaration of `*.properties`
-modules (`properties-file.d.ts`), which the main entry and the bundler entries import, and a
-project that gets the main entry from one build and a bundler entry from the other does not
-compile unless it sets `skipLibCheck` (`Duplicate identifier 'properties'`). The build fails if
-the root `types` field names the declarations of neither condition of the root `exports` entry.
-Once the stubs are written, it type-checks one program that imports every entry point under
-`node10` resolution, without `skipLibCheck` (`src/build-scripts/verify-legacy-types.ts`).
+the one its `main` loads, so that a project resolved the legacy way gets the main entry and the
+subpath entry points from the declarations of the same build. The build fails if the root
+`types` field names the declarations of neither condition of the root `exports` entry.
 The generator only accepts subpath keys whose segments are lowercase ASCII letters (`./editor`,
 `./bundler/webpack`; no hyphens, dots, digits, `*` patterns or trailing slash), and entries of
 exactly the
@@ -100,6 +96,27 @@ inside `./dist/`; any other key or condition fails the build. A new subpath need
   in `tests/node-compat/Dockerfile.node-0.4` and a `loadEntryPoint` call in
   `tests/functional/run-cjs.js`, whose entry points are hard-coded, so the Node.js 0.4 check
   loads it.
+
+Each build has its own declaration files, with one exception: the declaration of `*.properties`
+modules (`properties-file.d.ts`), which the main entry and the bundler files import, exists
+once, in `dist/esm`. It declares those modules for the whole program that loads it, so two
+copies in one program do not compile unless the project sets `skipLibCheck`
+(`Duplicate identifier 'properties'`), and some programs load the declarations of both builds:
+a `node16` project in which an ES module and a CommonJS module both import the package, for
+instance. The CommonJS declarations import the one of `dist/esm`.
+`dist/cjs/properties-file.d.ts`, which was a copy up to version 5.0.7, only refers to it with a
+`/// <reference path>` directive, so that a project that names that path still gets the
+declaration. Two uses of paths that `exports` does not name were lost with the copy: a project
+that names that path and sets `noResolve`, which keeps the compiler from following the
+directive, and a copy of `dist/cjs` taken without `dist/esm`. No entry point goes through that
+file (the build fails if one does): a tool that copies the declarations an entry point imports
+into one file (`rollup-plugin-dts`) does not always follow the directive. Once the stubs are
+written, the build type-checks programs that import a `.properties` file, without
+`skipLibCheck` (`src/build-scripts/verify-entry-types.ts`): one that imports every entry point
+under `node10` resolution, one in which an ES module and a CommonJS module both import every
+entry point under `node16` resolution, which loads the declarations of both builds, one per
+declaration file that has to bring that declaration on its own (in each build, the main entry,
+the bundler files and `properties-file.d.ts`), and one that loads all those files together.
 
 ### Parser design
 
@@ -144,7 +161,7 @@ it resolves the subpath entry points (`properties-file/editor`, …) through the
 `package.json` files described under [Dual output](#dual-output-esm--cjs), so a missing stub, or
 a stub whose `types` cannot be resolved, fails the check (a `types` pointing to another existing
 declaration file does not, and `attw` checks one entry point at a time: the build's own type
-check, described under Dual output, is what compiles them together). Neither tool follows a
+checks, described under Dual output, are what compiles them together). Neither tool follows a
 stub's `main` or `module`; the generator itself fails the build if any stub's `main`, `module`
 or `types` does not point to an existing file, and the Node.js 0.4 check (`tests/node-compat/`)
 loads the non-bundler entry points through their stubs' `main`.
@@ -529,10 +546,10 @@ Five things to know:
   `typescript-eslint` both need one: the hold ends when
   `npm view ts-jest peerDependencies.typescript` and
   `npm view typescript-eslint peerDependencies.typescript` print ranges that include the new
-  version. The build's type check under `node10` resolution
-  (`src/build-scripts/verify-legacy-types.ts`) uses that API as well, with a resolution mode
-  that TypeScript 6 deprecates: it has to work with the new version too, or be replaced, before
-  the hold ends.
+  version. The build's type checks of the entry points
+  (`src/build-scripts/verify-entry-types.ts`) use that API as well, one of them with a
+  resolution mode (`node10`) that TypeScript 6 deprecates and TypeScript 7 no longer has: they
+  have to work with the new version too, or be replaced, before the hold ends.
 - **`package-lock.json` is updated from the one that is committed.** It is never deleted and
   written again, and `npm update` is never run without the name of a package: both make npm
   write a new one, as `"lockfileVersion": 3` and with another `type-fest` (0.21.3) at the root
