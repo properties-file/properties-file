@@ -33,75 +33,6 @@ const REGEX_EXTENSIONLESS_IMPORTS =
   /(?<importClause>from\s*|import\s*)(?<quote>["'])(?<modulePath>(?!.*\.(?:js|ts))(?:\.|\.?\.\/.*?)\.?)\k<quote>/g
 
 /**
- * +------------------------------------------------------------------+
- * |                    Add file type declarations                    |
- * +------------------------------------------------------------------+
- */
-
-console.log(`${EOL}🏃 Running build step: add file type declarations.${EOL}`)
-
-/**
- * Append a type declaration to another type file.
- *
- * @param targetTypeFilePath - The `.d.ts` file the import statement is appended to.
- * @param typeDeclarationFilePath - The declaration file to import, relative to the target.
- */
-const appendFileTypeDeclaration = (
-  targetTypeFilePath: string,
-  typeDeclarationFilePath: string
-): void => {
-  console.log(
-    `   🔗 Adding file type declaration (${typeDeclarationFilePath}) to ${targetTypeFilePath}`
-  )
-  writeFileSync(
-    targetTypeFilePath,
-    `${readFileSync(targetTypeFilePath, 'utf8')}${EOL}// Enables type recognition for direct \`.properties\` file imports.${EOL}import '${typeDeclarationFilePath}'${EOL}`
-  )
-}
-
-// Copy the .properties file type declaration (not a module, so TSC doesn't emit it).
-// It declares `*.properties` modules for the whole program that loads it, so the package has one
-// copy of it, here in dist/esm: the declarations of the CJS build import this one, and that
-// build has no copy of it (see "Generate CJS build from ESM" below).
-const declarationSource = './src/properties-file.d.ts'
-const declarationTarget = 'dist/esm/properties-file.d.ts'
-console.log(`   🧬 Copying ${declarationSource} to ${declarationTarget}`)
-writeFileSync(declarationTarget, readFileSync(declarationSource, 'utf8'))
-
-// The declaration files that import it, by path inside a build: the main index types and all
-// bundler integration types.
-const declarationImporterPaths = [
-  'index.d.ts',
-  ...readdirSync('dist/esm/bundler')
-    .filter((bundlerFile) => bundlerFile.endsWith('d.ts'))
-    .map((bundlerFile) => `bundler/${bundlerFile}`),
-]
-
-/**
- * Get the path by which a declaration file of a build imports the declaration of `.properties`
- * modules, which is in the ESM build.
- *
- * @param buildDirectoryPath - The directory of the build (`dist/esm` or `dist/cjs`).
- * @param importerPath - The declaration file, by path inside the build.
- *
- * @returns The import path, relative to the declaration file.
- */
-const getDeclarationImportPath = (buildDirectoryPath: string, importerPath: string): string => {
-  const importPath = path.posix.relative(
-    path.posix.dirname(`${buildDirectoryPath}/${importerPath}`),
-    declarationTarget
-  )
-  return importPath.startsWith('.') ? importPath : `./${importPath}`
-}
-
-for (const importerPath of declarationImporterPaths) {
-  appendFileTypeDeclaration(
-    `dist/esm/${importerPath}`,
-    getDeclarationImportPath('dist/esm', importerPath)
-  )
-}
-
-/**
  * +-----------------------------------------------------------------+
  * |                     Add ESM file extensions                     |
  * +-----------------------------------------------------------------+
@@ -237,39 +168,6 @@ console.log(`${EOL}🏃 Running build step: generate CJS from ESM via SWC.${EOL}
 mkdirSync('dist/cjs', { recursive: true })
 cpSync('dist/esm', 'dist/cjs', { recursive: true })
 
-// The declaration of `*.properties` modules is the one file that must not be a copy: it
-// declares those modules for the whole program that loads it, so a program that loaded the one
-// of each build (an ES module and a CommonJS module that both import the package, for instance)
-// would declare `properties` twice and not compile without `skipLibCheck` (`TS2300`). The CJS
-// declarations import the one of the ESM build, not the file next to them.
-for (const importerPath of declarationImporterPaths) {
-  const filePath = `dist/cjs/${importerPath}`
-  const esmImport = `import '${getDeclarationImportPath('dist/esm', importerPath)}'`
-  const cjsImport = `import '${getDeclarationImportPath('dist/cjs', importerPath)}'`
-  const fileContent = readFileSync(filePath, 'utf8')
-  if (fileContent.split(esmImport).length !== 2) {
-    throw new Error(`🚨 Expected ${filePath} to have \`${esmImport}\` once`)
-  }
-  console.log(`   🔗 ${filePath}: replacing "${esmImport}" by "${cjsImport}"`)
-  writeFileSync(
-    filePath,
-    fileContent.replace(esmImport, () => cjsImport)
-  )
-}
-
-// The CJS build has no copy of that declaration: the file next to them, which `cpSync` copied
-// with the rest, is deleted.
-//
-// The alternative that keeps a copy per build was tried and dropped: TypeScript lets two files
-// declare `properties` when both write it as an exported `var` of the same type, but a project
-// that declares `*.properties` modules itself, with an exported `const` in a `.ts` file that
-// the compiler loads first, and sets `skipLibCheck`, compiles with the `const` of 5.0.7 and not
-// with a `var`: the error moves from the package's file, which `skipLibCheck` hides, to the
-// project's.
-const cjsDeclarationCopy = 'dist/cjs/properties-file.d.ts'
-console.log(`   🧹 Deleting ${cjsDeclarationCopy}, the copy of ${declarationTarget}`)
-rmSync(cjsDeclarationCopy)
-
 // Convert ESM JavaScript to CommonJS via SWC.
 for (const filePath of getFilePaths('dist/cjs', REGEX_JS_FILES)) {
   const result = transformSync(readFileSync(filePath, 'utf8'), {
@@ -282,6 +180,56 @@ for (const filePath of getFilePaths('dist/cjs', REGEX_JS_FILES)) {
 
 // Mark the CJS directory so Node.js treats .js files as CommonJS.
 writeFileSync('dist/cjs/package.json', '{ "type": "commonjs" }')
+
+/**
+ * +------------------------------------------------------------------+
+ * |                    Add file type declarations                    |
+ * +------------------------------------------------------------------+
+ *
+ * The declaration of `*.properties` modules (not a module, so TSC doesn't emit it) declares
+ * those modules for the whole program that loads it. A program that loaded a copy of it per
+ * build (an ES module and a CommonJS module that both import the package, for instance) would
+ * declare `properties` twice and not compile without `skipLibCheck` (`TS2300`), so the package
+ * has one copy, in `dist/esm`, which the declarations of both builds import. That is why this
+ * step comes after the CJS build, which starts as a copy of the ESM one.
+ */
+
+console.log(`${EOL}🏃 Running build step: add file type declarations.${EOL}`)
+
+const declarationSource = './src/properties-file.d.ts'
+const declarationTarget = 'dist/esm/properties-file.d.ts'
+console.log(`   🧬 Copying ${declarationSource} to ${declarationTarget}`)
+writeFileSync(declarationTarget, readFileSync(declarationSource, 'utf8'))
+
+/**
+ * Append the import of the declaration of `.properties` modules to another type file.
+ *
+ * @param targetTypeFilePath - The `.d.ts` file the import statement is appended to.
+ */
+const appendFileTypeDeclaration = (targetTypeFilePath: string): void => {
+  const relativePath = path.posix.relative(
+    path.posix.dirname(targetTypeFilePath),
+    declarationTarget
+  )
+  const typeDeclarationFilePath = relativePath.startsWith('.') ? relativePath : `./${relativePath}`
+  console.log(
+    `   🔗 Adding file type declaration (${typeDeclarationFilePath}) to ${targetTypeFilePath}`
+  )
+  writeFileSync(
+    targetTypeFilePath,
+    `${readFileSync(targetTypeFilePath, 'utf8')}${EOL}// Enables type recognition for direct \`.properties\` file imports.${EOL}import '${typeDeclarationFilePath}'${EOL}`
+  )
+}
+
+// Reference the declaration in the main index types and all bundler integration types.
+const bundlerTypeFilePaths = readdirSync('dist/esm/bundler')
+  .filter((bundlerFile) => bundlerFile.endsWith('d.ts'))
+  .map((bundlerFile) => `bundler/${bundlerFile}`)
+for (const buildDirectoryPath of ['dist/esm', 'dist/cjs']) {
+  for (const typeFilePath of ['index.d.ts', ...bundlerTypeFilePaths]) {
+    appendFileTypeDeclaration(`${buildDirectoryPath}/${typeFilePath}`)
+  }
+}
 
 /**
  * +------------------------------------------------------------------+

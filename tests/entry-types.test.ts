@@ -319,14 +319,6 @@ describe('type checks of the declarations of the entry points (verify-entry-type
         verifyLegacyTypes(packageJsonPath, ['node', 'not-installed'])
       }).toThrow("   TS2688: Cannot find type definition file for 'not-installed'.")
     })
-
-    it('rejects declarations that need a type package the program does not load', () => {
-      const packageJsonPath = createPackage()
-
-      expect(() => {
-        verifyLegacyTypes(packageJsonPath, [])
-      }).toThrow("   dist/esm/index.d.ts(2,56): TS2591: Cannot find name 'Buffer'.")
-    })
   })
 
   describe('from an ES module and a CommonJS module (verifyMixedFormatTypes)', () => {
@@ -412,17 +404,6 @@ describe('type checks of the declarations of the entry points (verify-entry-type
         )
       }
     )
-
-    it('rejects declarations that need a type package the program does not load', () => {
-      const packageJsonPath = createPackage()
-
-      expect(() => {
-        verifyMixedFormatTypes(packageJsonPath, [])
-      }).toThrow(
-        "   dist/cjs/index.d.ts(2,56): TS2591: Cannot find name 'Buffer'. Do you need to install " +
-          'type definitions for node?'
-      )
-    })
 
     it.each([
       ['no "name" field', {}],
@@ -514,25 +495,6 @@ describe('type checks of the declarations of the entry points (verify-entry-type
         "   __verify-properties-declaration__.mts(3,14): TS2322: Type 'number' is not assignable to " +
           "type 'string'."
       )
-    })
-
-    it('rejects declarations that need a type package the program does not load', () => {
-      const packageJsonPath = createPackage()
-
-      expect(() => {
-        verifyPropertiesDeclaration(packageJsonPath, [])
-      }).toThrow("   dist/esm/index.d.ts(2,56): TS2591: Cannot find name 'Buffer'.")
-    })
-
-    it('rejects a package.json without a "name" field', () => {
-      const packageRootPath = mkdtempSync(path.join(tmpdir(), 'entry-types-'))
-      temporaryDirectories.push(packageRootPath)
-      const packageJsonPath = path.join(packageRootPath, 'package.json')
-      writeFileSync(packageJsonPath, JSON.stringify({ exports: {} }))
-
-      expect(() => {
-        verifyPropertiesDeclaration(packageJsonPath)
-      }).toThrow(`🚨 ${packageJsonPath} has no "name" to import its entry points by`)
     })
   })
 

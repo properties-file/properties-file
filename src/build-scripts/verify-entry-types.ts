@@ -12,9 +12,9 @@
  * (`TS2300: Duplicate identifier 'properties'`). The build writes one copy for that reason, in
  * `dist/esm`, which the declarations of both builds import (see `build.ts`).
  *
- * Each check compiles one program without `skipLibCheck` (which would hide an error located in
- * a declaration file, as `// @ts-ignore` cannot), and fails the build on any error located in a
- * file of the package:
+ * Every program is compiled without `skipLibCheck` (which would hide an error located in a
+ * declaration file, as `// @ts-ignore` cannot), and any error located in a file of the package
+ * fails the build:
  *
  * - {@link verifyLegacyTypes} imports every entry point of the `exports` map at once, as
  *   TypeScript's `node10` resolution finds them. It does not read the `exports` map: it finds
@@ -198,7 +198,7 @@ const getEntrySource = (specifiers: string[]): string =>
     .join('') + PROPERTIES_IMPORT_SOURCE
 
 /**
- * Format a diagnostic as TypeScript's own command line does.
+ * Format a diagnostic like TypeScript's own command line, without the severity.
  *
  * @param diagnostic - The diagnostic to format.
  * @param packageRootPath - The package root, which file names are shown relative to.
@@ -303,11 +303,9 @@ const typeCheckProgram = (
  *
  * The program imports each entry point by the path of its directory (`./editor`), not by the
  * name of the package (`properties-file/editor`): the lookup is the same from there on (the
- * `types` field of the `package.json` in that directory, the root one or a stub). One
- * difference: a `typesVersions` field in the root `package.json`, which the package does not
- * have, would apply to an import by name and not to these. What `node10` resolution changes in
- * this program is how the declarations of the package find the ones they import from other
- * packages (`rollup`, `esbuild`, `bun`): without their `exports` map either.
+ * `types` field of the `package.json` in that directory, the root one or a stub). What `node10`
+ * resolution changes in this program is how the declarations of the package find the ones they
+ * import from other packages (`rollup`, `esbuild`, `bun`): without their `exports` map either.
  *
  * @param packageJsonPath - The path to the package's `package.json`, with its build output and
  * its stubs next to it.
@@ -356,26 +354,20 @@ export const verifyLegacyTypes = (
  *
  * @param packageJsonPath - The path to the package's `package.json`, with its build output next
  * to it.
- * @param typePackages - The type packages the declarations of the package need. Only the tests
- * give another list than the default one.
  *
  * @throws An error if `package.json` has no name to import, or an error listing what does not
  * compile (see {@link typeCheckProgram}).
  */
-export const verifyMixedFormatTypes = (
-  packageJsonPath: string,
-  typePackages: string[] = TYPE_PACKAGES
-): void => {
+export const verifyMixedFormatTypes = (packageJsonPath: string): void => {
   const { name, subpaths } = readNamedManifest(packageJsonPath)
   const entrySource = getEntrySource(subpaths.map((subpath) => path.posix.join(name, subpath)))
-  const sources: Record<string, string> = {}
-  for (const fileName of MIXED_FORMAT_ENTRY_FILE_NAMES) {
-    sources[fileName] = entrySource
-  }
+  const sources = Object.fromEntries(
+    MIXED_FORMAT_ENTRY_FILE_NAMES.map((fileName) => [fileName, entrySource])
+  )
   typeCheckProgram(
     packageJsonPath,
     sources,
-    { ...getCommonOptions(typePackages), module: ModuleKind.Node16 },
+    { ...getCommonOptions(TYPE_PACKAGES), module: ModuleKind.Node16 },
     `The entry points of ${packageJsonPath} do not type-check together in a "node16" program ` +
       `that imports them from an ES module and from a CommonJS module`
   )
@@ -396,16 +388,11 @@ export const verifyMixedFormatTypes = (
  *
  * @param packageJsonPath - The path to the package's `package.json`, with its build output next
  * to it.
- * @param typePackages - The type packages the declarations of the package need. Only the tests
- * give another list than the default one.
  *
  * @throws An error if `package.json` has no name to import, or an error listing what does not
  * compile in the first program that fails (see {@link typeCheckProgram}).
  */
-export const verifyPropertiesDeclaration = (
-  packageJsonPath: string,
-  typePackages: string[] = TYPE_PACKAGES
-): void => {
+export const verifyPropertiesDeclaration = (packageJsonPath: string): void => {
   const { name, subpaths } = readNamedManifest(packageJsonPath)
   const specifiers = subpaths
     .filter((subpath) => hasPropertiesDeclaration(subpath))
@@ -415,7 +402,7 @@ export const verifyPropertiesDeclaration = (
       typeCheckProgram(
         packageJsonPath,
         { [fileName]: getEntrySource([specifier]) },
-        { ...getCommonOptions(typePackages), module: ModuleKind.Node16 },
+        { ...getCommonOptions(TYPE_PACKAGES), module: ModuleKind.Node16 },
         `A program in which ${moduleFormat} imports "${specifier}" of ${packageJsonPath} and a ` +
           `".properties" file does not type-check`
       )
