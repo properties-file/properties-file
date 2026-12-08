@@ -257,8 +257,8 @@ for (const importerPath of declarationImporterPaths) {
   )
 }
 
-// The file next to them, the copy of that declaration, is deleted: nothing in the CJS build
-// imports it anymore.
+// The CJS build has no copy of that declaration: the file next to them, which `cpSync` copied
+// with the rest, is deleted.
 //
 // The alternative that keeps a copy per build was tried and dropped: TypeScript lets two files
 // declare `properties` when both write it as an exported `var` of the same type, but a project

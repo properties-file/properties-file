@@ -67,13 +67,14 @@ const MIXED_FORMAT_ENTRY_FILE_NAMES = [
 ]
 
 /**
- * The name of the source file of each program that imports one entry point, by what that file
- * is under `node16` resolution (see {@link MIXED_FORMAT_ENTRY_FILE_NAMES}).
+ * The programs that import one entry point: what their source file is under `node16`
+ * resolution (see {@link MIXED_FORMAT_ENTRY_FILE_NAMES}), as the error of a program that does
+ * not compile says it, and the name of that file.
  */
-const SINGLE_ENTRY_FILE_NAMES = {
-  'an ES module': '__verify-properties-declaration__.mts',
-  'a CommonJS module': '__verify-properties-declaration__.cts',
-}
+const SINGLE_ENTRY_PROGRAMS = [
+  { moduleFormat: 'an ES module', fileName: '__verify-properties-declaration__.mts' },
+  { moduleFormat: 'a CommonJS module', fileName: '__verify-properties-declaration__.cts' },
+] as const
 
 /**
  * What every program ends with: the import of a `.properties` file, and a use of the type that
@@ -410,7 +411,7 @@ export const verifyPropertiesDeclaration = (
     .filter((subpath) => hasPropertiesDeclaration(subpath))
     .map((subpath) => path.posix.join(name, subpath))
   for (const specifier of specifiers) {
-    for (const [moduleFormat, fileName] of Object.entries(SINGLE_ENTRY_FILE_NAMES)) {
+    for (const { moduleFormat, fileName } of SINGLE_ENTRY_PROGRAMS) {
       typeCheckProgram(
         packageJsonPath,
         { [fileName]: getEntrySource([specifier]) },

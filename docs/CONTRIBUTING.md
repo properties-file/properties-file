@@ -78,10 +78,6 @@ the build also generates one stub `package.json` per subpath at the package root
 `editor/package.json`, whose `main` points to `../dist/cjs/editor/index.js`), derived from the
 `exports` map (`src/build-scripts/generate-subpath-stubs.ts`). The stubs are git-ignored and
 shipped through `files`, which the build checks contains exactly `dist` plus each stub directory.
-A stub's `types` points into the build that the root `types` field names (`dist/esm`), not into
-the one its `main` loads, so that a project resolved the legacy way gets the main entry and the
-subpath entry points from the declarations of the same build. The build fails if the root
-`types` field names the declarations of neither condition of the root `exports` entry.
 The generator only accepts subpath keys whose segments are lowercase ASCII letters (`./editor`,
 `./bundler/webpack`; no hyphens, dots, digits, `*` patterns or trailing slash), and entries of
 exactly the

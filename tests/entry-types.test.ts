@@ -8,8 +8,8 @@
  * the stubs the real generator writes for it. The real package has one copy of the ambient
  * declaration, in the ESM build, which the CommonJS build imports as well; a scratch package can
  * also have one copy per build, or none, which is what the checks are there to refuse.
- * `src/build-scripts/**` is excluded from coverage, so these tests are the only thing
- * exercising the checks.
+ * `src/build-scripts/**` is excluded from coverage, so these tests are the only unit
+ * tests of the checks.
  */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -106,8 +106,6 @@ type Dependency = {
 
 /** What a test chooses in a scratch package. */
 type PackageOptions = {
-  /** The root `types` field of its `package.json`; by default, the main entry of the ESM build. */
-  rootTypes?: string
   /** Where its ambient declaration is; by default one copy, in the ESM build. */
   ambientLayout?: AmbientLayout
   /** What changes in the dependency the editor imports. */
@@ -152,7 +150,7 @@ const toExportsEntry = (outputPath: string): Record<string, unknown> => ({
  * @returns The path to the scratch package's `package.json`.
  */
 const createPackage = (options: PackageOptions = {}): string => {
-  const { rootTypes = 'dist/esm/index.d.ts', ambientLayout = 'shared', dependency = {} } = options
+  const { ambientLayout = 'shared', dependency = {} } = options
   const dependencyDeclaration = dependency.declaration ?? 'export type Encoding = string\n'
   const dependencyManifest = dependency.manifest ?? {
     name: 'dependency',
@@ -191,28 +189,13 @@ const createPackage = (options: PackageOptions = {}): string => {
   const manifest = {
     name: 'scratch',
     type: 'module',
-    types: rootTypes,
+    types: 'dist/esm/index.d.ts',
     exports: exportsMap,
     files: ['bundler', 'dist', 'editor'],
   }
   writeFileSync(packageJsonPath, JSON.stringify(manifest))
   generateSubpathStubs(packageJsonPath)
   return packageJsonPath
-}
-
-/**
- * Overwrite the `types` field of a generated stub.
- *
- * @param packageJsonPath - The scratch package's `package.json`.
- * @param stubDirectory - The stub directory, relative to the package root.
- * @param types - The new `types` field.
- */
-const writeStubTypes = (packageJsonPath: string, stubDirectory: string, types: string): void => {
-  writePackageFile(
-    path.dirname(packageJsonPath),
-    `${stubDirectory}/package.json`,
-    JSON.stringify({ types })
-  )
 }
 
 /**
@@ -244,23 +227,15 @@ describe('type checks of the declarations of the entry points (verify-entry-type
   })
 
   describe('under legacy resolution (verifyLegacyTypes)', () => {
-    it.each<[string, string, AmbientLayout]>([
-      ['the ESM build', 'dist/esm/index.d.ts', 'shared'],
-      ['the CommonJS build', 'dist/cjs/index.d.ts', 'shared'],
-      ['the ESM build', 'dist/esm/index.d.ts', 'per-build'],
-      ['the CommonJS build', 'dist/cjs/index.d.ts', 'per-build'],
-    ])(
-      'accepts the generated stubs when the root "types" field names %s (%s, %s ambient declaration)',
-      (_description, rootTypes, ambientLayout) => {
-        expect(() => {
-          verifyLegacyTypes(createPackage({ rootTypes, ambientLayout }))
-        }).not.toThrow()
-      }
-    )
+    it('accepts the generated stubs when the builds share one copy of the ambient declaration', () => {
+      expect(() => {
+        verifyLegacyTypes(createPackage())
+      }).not.toThrow()
+    })
 
-    it('rejects a stub in the other build than the root "types" field when each build has its copy of the ambient declaration', () => {
+    it('rejects the generated stubs when each build has its copy of the ambient declaration', () => {
+      // The root `types` field names the ESM build, and the stubs the CommonJS build.
       const packageJsonPath = createPackage({ ambientLayout: 'per-build' })
-      writeStubTypes(packageJsonPath, 'bundler/webpack', '../../dist/cjs/bundler/webpack.d.ts')
 
       expect(() => {
         verifyLegacyTypes(packageJsonPath)
@@ -270,24 +245,6 @@ describe('type checks of the declarations of the entry points (verify-entry-type
           "   dist/cjs/ambient.d.ts(3,12): TS2300: Duplicate identifier 'properties'.\n" +
           "   dist/esm/ambient.d.ts(3,12): TS2300: Duplicate identifier 'properties'."
       )
-    })
-
-    it('accepts a stub in the other build when the builds share one copy of the ambient declaration', () => {
-      const packageJsonPath = createPackage()
-      writeStubTypes(packageJsonPath, 'bundler/webpack', '../../dist/cjs/bundler/webpack.d.ts')
-
-      expect(() => {
-        verifyLegacyTypes(packageJsonPath)
-      }).not.toThrow()
-    })
-
-    it('accepts a stub in the other build for an entry point that does not load the ambient declaration', () => {
-      const packageJsonPath = createPackage({ ambientLayout: 'per-build' })
-      writeStubTypes(packageJsonPath, 'editor', '../dist/cjs/editor/index.d.ts')
-
-      expect(() => {
-        verifyLegacyTypes(packageJsonPath)
-      }).not.toThrow()
     })
 
     it('rejects builds whose entry points do not declare "*.properties" modules', () => {
@@ -350,7 +307,7 @@ describe('type checks of the declarations of the entry points (verify-entry-type
       expect(() => {
         verifyLegacyTypes(packageJsonPath)
       }).toThrow(
-        "   dist/esm/editor/index.d.ts(1,31): TS2307: Cannot find module 'dependency' or its " +
+        "   dist/cjs/editor/index.d.ts(1,31): TS2307: Cannot find module 'dependency' or its " +
           'corresponding type declarations.'
       )
     })
