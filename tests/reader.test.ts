@@ -38,8 +38,9 @@ const OBJECT_PROTOTYPE_MEMBER_NAMES = Object.getOwnPropertyNames(Object.prototyp
 
 /**
  * What the engines that cannot return a `__proto__` key do when a property is defined under
- * that name, as seen by running them: the descriptor they act as if they were given, or
- * nothing when they define no property at all.
+ * that name, as seen by running them: a descriptor that reads as the key does there, or
+ * nothing when they define no property at all. Only reading the key is modelled: on Node.js
+ * 0.4.1 to 0.10, the descriptor of the property still holds the value.
  */
 const UNRETURNABLE_KEY_ENGINES: [string, PropertyDescriptor | undefined][] = [
   ['defines nothing under that name (Node.js 0.4.0)', undefined],
@@ -174,9 +175,7 @@ describe.each(readers)('%s', (_name, read) => {
       })
 
       expect(() => read('other = second\n__proto__ = first')).toThrow(
-        new Error(
-          "a key named '__proto__' cannot be returned on this JavaScript engine: use a newer one (Node.js 0.12 or later), or rename the key"
-        )
+        new Error("a key named '__proto__' requires Node.js 0.12 or later (or rename the key)")
       )
     }
   )

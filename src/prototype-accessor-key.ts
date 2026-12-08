@@ -23,8 +23,6 @@ export const setPrototypeAccessorKey = (object: Record<string, string>, value: s
     configurable: true,
   })
   if (object[key] !== value) {
-    throw new Error(
-      "a key named '__proto__' cannot be returned on this JavaScript engine: use a newer one (Node.js 0.12 or later), or rename the key"
-    )
+    throw new Error("a key named '__proto__' requires Node.js 0.12 or later (or rename the key)")
   }
 }
