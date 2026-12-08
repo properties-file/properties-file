@@ -52,6 +52,16 @@ Check the published files, not the commit messages:
 lists in `exports`. Code that none of them exposes has no level of its own: a change to it
 counts for what it changes there, and for nothing when it changes nothing there.
 
+**Only supported use counts**, for the level, for the notes and for the red flags. Supported
+use is the documented way to use the package: its entry points, its documented API and its
+types. The types are the contract. Code that names a file of the package by its path, that
+passes a value the types exclude, or that only compiled because it silenced an error
+(`// @ts-ignore`, a cast to `any`) is not supported: a change that breaks only such code
+calls for no level, no note and no red flag, and neither you nor a reviewer of the release
+should go looking for one. A use that is not documented, and that users can reasonably
+expect to work, is different: say why it has to be supported, count it like any other, and
+see that it gets documented.
+
 A change to a public type gets the level of what it does to the code of users, which is not
 always plain: one more value in a type is a feature for those who pass that value, and
 breaks the code of those who list them all. Start from the points below, and report the
@@ -198,7 +208,8 @@ merged. Some of what you find is not for the users of the package but for its ma
 **before** the release: a change that should be looked at again, or undone, instead of
 announced. Report each of these next to the notes, with its commit and its file when it has
 them. Do not leave one out because the notes read well without it, and never word a note so
-that one reads as an improvement.
+that one reads as an improvement. What changes for unsupported use only (section 2) is not
+one of them: leave it out.
 
 - **Code, tests, comments or documentation about values the new types exclude**: "untyped
   callers", a number where a boolean is declared, `null` where the type has none. The types
