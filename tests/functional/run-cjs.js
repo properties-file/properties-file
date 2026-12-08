@@ -324,32 +324,63 @@ for (var scenarioIndex = 0; scenarioIndex < scenarios.length; scenarioIndex++) {
  * - Where an object gives back the value of a property defined under that name (every Node.js
  *   after 0.10), `getProperties()` and `toObject()` return the key with its value.
  * - Where it does not (Node.js 0.10 and earlier, on which reading that name gives the
- *   prototype of the object whatever was defined), the two functions leave the key out. They
- *   do not throw, they return the other keys, and the prototype of the object they return is
- *   untouched.
+ *   prototype of the object whatever was defined), the two functions throw an error that
+ *   names the key and says what to do.
  *
  * What does not put the key in a plain object handles it the same way everywhere:
  * `getKeyCollisions()`, checked here, and `format()`, which a scenario covers.
  */
 function findPrototypeAccessorKeyProblems(canReturnKey) {
   var input = '__proto__ = one\nother = two\n__proto__ = three'
-  var expectedKeys = canReturnKey ? ['__proto__', 'other'] : ['other']
+  var readers = [
+    [
+      'getProperties()',
+      function () {
+        return getProperties(input)
+      },
+    ],
+    [
+      'Properties#toObject()',
+      function () {
+        return new Properties(input).toObject()
+      },
+    ],
+  ]
   var problems = []
-  var results
 
   try {
-    results = [
-      ['getProperties()', getProperties(input)],
-      ['Properties#toObject()', new Properties(input).toObject()],
-    ]
-    for (var index = 0; index < results.length; index++) {
-      var label = results[index][0]
-      var result = results[index][1]
+    for (var index = 0; index < readers.length; index++) {
+      var label = readers[index][0]
+      var result = null
+      var thrown = null
+      try {
+        result = readers[index][1]()
+      } catch (error) {
+        thrown = error
+      }
+
+      if (!canReturnKey) {
+        var message = thrown ? String(thrown.message) : ''
+        if (!thrown) {
+          problems.push(label + ' does not throw')
+        } else if (
+          message.indexOf("'__proto__'") === -1 ||
+          message.indexOf('Node.js 0.12') === -1
+        ) {
+          problems.push(label + ' throws another error: ' + message)
+        }
+        continue
+      }
+
+      if (thrown) {
+        problems.push(label + ' threw ' + (thrown.message ? thrown.message : thrown))
+        continue
+      }
       var keys = Object.keys(result).sort()
-      if (!deepEqual(keys, expectedKeys)) {
+      if (!deepEqual(keys, ['__proto__', 'other'])) {
         problems.push(label + ' has the keys ' + JSON.stringify(keys))
       }
-      if (canReturnKey && result.__proto__ !== 'three') {
+      if (result.__proto__ !== 'three') {
         problems.push(label + ' has the value ' + JSON.stringify(result.__proto__))
       }
       if (result.other !== 'two') {
@@ -424,7 +455,7 @@ console.log(
     '): a `__proto__` key is ' +
     (canReturnPrototypeAccessorKey
       ? 'returned by getProperties() and toObject()'
-      : 'left out by getProperties() and toObject() (no object gives back a value defined under that name on this engine)')
+      : 'refused with an error by getProperties() and toObject() (no object gives back a value defined under that name on this engine)')
 )
 console.log(
   '[run-cjs] Node ' +

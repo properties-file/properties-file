@@ -9,6 +9,7 @@ import {
   CH_SPACE,
   CH_TAB,
 } from './characters'
+import { setPrototypeAccessorKey } from './prototype-accessor-key'
 import { unescapeContent } from './unescape'
 
 // ---------------------------------------------------------------------------
@@ -64,6 +65,9 @@ const skipWhitespace = (string: string, pos: number, limit: number): number => {
  * @param content - The content of a `.properties` file.
  *
  * @returns A key/value object representing the content of a `.properties` file.
+ *
+ * @throws If the content has a key named `__proto__` and the engine cannot return it in an
+ * object (Node.js 0.10 and earlier).
  */
 export const getProperties = (content: string | Buffer): KeyValuePairObject => {
   const source = typeof content === 'string' ? content : content.toString()
@@ -171,16 +175,7 @@ export const getProperties = (content: string | Buffer): KeyValuePairObject => {
     const key = hasBackslash ? unescapeContent(escapedKey) : escapedKey
     const value = hasBackslash ? unescapeContent(escapedValue) : escapedValue
     if (key === '__proto__') {
-      // A plain assignment to `__proto__` goes through the setter inherited from
-      // `Object.prototype`, which ignores a string: the key would be silently dropped.
-      // Defining it creates a regular own property instead, as `JSON.parse` does on the
-      // same engines. Up to Node.js 0.10 no object gives that value back: whatever is
-      // defined, reading the key gives the prototype of the object. The key is left out
-      // there, which the first definition, on an object that is thrown away, finds out.
-      const descriptor = { value, writable: true, enumerable: true, configurable: true }
-      if (Object.defineProperty<KeyValuePairObject>({}, key, descriptor)[key] === value) {
-        Object.defineProperty(result, key, descriptor)
-      }
+      setPrototypeAccessorKey(result, value)
     } else {
       result[key] = value
     }
