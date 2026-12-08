@@ -175,7 +175,7 @@ describe.each(readers)('%s', (_name, read) => {
 
       expect(() => read('other = second\n__proto__ = first')).toThrow(
         new Error(
-          "a key named '__proto__' cannot be returned on this JavaScript engine: use Node.js 0.12 or later, or rename the key"
+          "a key named '__proto__' cannot be returned on this JavaScript engine: use a newer one (Node.js 0.12 or later), or rename the key"
         )
       )
     }
