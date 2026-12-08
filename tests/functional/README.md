@@ -34,7 +34,7 @@ cross-checked (`run-esm.mts` imports harness _types_ only — erased at compile 
 
 One result is not the same on every engine, so it is not a scenario: a key named `__proto__`.
 Current engines return it from `getProperties()` and `toObject()`; on Node.js 0.4.0, neither an
-assignment nor `Object.defineProperty` sets that key on an object, and the two leave it out,
+assignment nor `Object.defineProperty` sets that key on an object, and both functions leave it out,
 without an error. `run-cjs.js` checks that after the scenarios, on whichever engine it runs,
 and prints which of the two applies.
 

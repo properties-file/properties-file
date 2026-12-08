@@ -321,19 +321,18 @@ for (var scenarioIndex = 0; scenarioIndex < scenarios.length; scenarioIndex++) {
  * It is the one input whose result is not the same on every supported engine, so it cannot be
  * a scenario of `golden.json`:
  *
- * - Where an object can own a property of that name (every current engine), `getProperties()`
- *   and `toObject()` return the key with its value.
- * - Where it cannot (Node.js 0.4.0: every object reports `__proto__` as its own property, and
- *   neither an assignment nor `Object.defineProperty` stores a string under it), the two leave
- *   the key out. They do not throw, they return the other keys, and the prototype of the
- *   object they return is untouched.
+ * - Where `Object.defineProperty` sets a property of that name (every current engine),
+ *   `getProperties()` and `toObject()` return the key with its value.
+ * - Where neither it nor an assignment does (Node.js 0.4.0, on which every object reports
+ *   `__proto__` as its own property), the two functions leave the key out. They do not throw,
+ *   they return the other keys, and the prototype of the object they return is untouched.
  *
  * What does not put the key in a plain object handles it the same way everywhere:
  * `getKeyCollisions()`, checked here, and `format()`, which a scenario covers.
  */
-function findPrototypeAccessorKeyProblems(canOwnKey) {
+function findPrototypeAccessorKeyProblems(canSetKey) {
   var input = '__proto__ = one\nother = two\n__proto__ = three'
-  var expectedKeys = canOwnKey ? ['__proto__', 'other'] : ['other']
+  var expectedKeys = canSetKey ? ['__proto__', 'other'] : ['other']
   var problems = []
   var results
 
@@ -349,7 +348,7 @@ function findPrototypeAccessorKeyProblems(canOwnKey) {
       if (!deepEqual(keys, expectedKeys)) {
         problems.push(label + ' has the keys ' + JSON.stringify(keys))
       }
-      if (canOwnKey && result.__proto__ !== 'three') {
+      if (canSetKey && result.__proto__ !== 'three') {
         problems.push(label + ' has the value ' + JSON.stringify(result.__proto__))
       }
       if (result.other !== 'two') {
@@ -375,9 +374,10 @@ function findPrototypeAccessorKeyProblems(canOwnKey) {
   return problems
 }
 
-// On Node.js 0.4.0, `__proto__` is an own property of every object.
-var canOwnPrototypeAccessorKey = !Object.prototype.hasOwnProperty.call({}, '__proto__')
-var prototypeAccessorKeyProblems = findPrototypeAccessorKeyProblems(canOwnPrototypeAccessorKey)
+// Node.js 0.4.0 is told apart by what the check's comment says of it: every object reports
+// `__proto__` as its own property there.
+var canSetPrototypeAccessorKey = !Object.prototype.hasOwnProperty.call({}, '__proto__')
+var prototypeAccessorKeyProblems = findPrototypeAccessorKeyProblems(canSetPrototypeAccessorKey)
 for (var problemIndex = 0; problemIndex < prototypeAccessorKeyProblems.length; problemIndex++) {
   console.log('FAIL [__proto__ key]: ' + prototypeAccessorKeyProblems[problemIndex])
 }
@@ -414,7 +414,7 @@ console.log(
     ' (' +
     modeLabel +
     '): a `__proto__` key is ' +
-    (canOwnPrototypeAccessorKey
+    (canSetPrototypeAccessorKey
       ? 'returned by getProperties() and toObject()'
       : 'left out by getProperties() and toObject() (neither an assignment nor Object.defineProperty sets it on this engine)')
 )

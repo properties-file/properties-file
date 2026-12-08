@@ -59,8 +59,8 @@ because it silenced an error (`// @ts-ignore`, a cast to `any`), is not supporte
 is a value that both the published types and the new ones exclude (section 3). A change
 that breaks such use, and nothing else, calls for no level, no note and no red flag for it:
 do not look for such breaks, and leave out those that you or a reviewer come across. (Code
-of the repository written for values the types exclude is another matter: the first red
-flag of section 4.) When a change affects a use that is not documented, and that users can
+of the repository that was written for unsupported use is another matter: report it, as the
+first red flag of section 4 says for values the types exclude.) When a change affects a use that is not documented, and that users can
 reasonably expect to work, that use is supported: count the change like any other, and
 report that the use is not documented as a red flag, with the reason it has to be supported.
 When you cannot tell whether a use is supported, do not decide alone: report it as a red
@@ -256,8 +256,8 @@ stand all the same.
   to `main`, and again for the commit of the release when its tag is pushed, before anything
   is published. What a change of this release depends on and the CI does not check is still
   something you could not verify: a fix for another version of Node.js or for a tool, or
-  code that behaves differently on an old runtime and that no scenario of
-  `tests/functional/` exercises.
+  code that behaves differently on an old runtime and that nothing in `tests/functional/`
+  exercises.
 
 The list is not complete: report whatever a maintainer would want to be told before their
 name goes on a release. When you find none, say so ("no red flag"): it is part of the
