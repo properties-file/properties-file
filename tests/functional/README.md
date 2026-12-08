@@ -32,6 +32,11 @@ are dumb, independent interpreters of the same golden data, which is part of wha
 cross-checked (`run-esm.mts` imports harness _types_ only — erased at compile time).
 `run-cjs.js` is additionally dependency-free ES5 so it can run unmodified on Node.js 0.4.
 
+One result is not the same on every engine, so it is not a scenario: a key named `__proto__`.
+Current engines return it from `getProperties()` and `toObject()`; Node.js 0.4 cannot store
+that key in an object, and the two leave it out there, without an error. `run-cjs.js` checks
+that after the scenarios, on whichever engine it runs, and prints which of the two it found.
+
 Wiring:
 
 - `npm run functional-generate` — regenerate `golden.json` from the source.

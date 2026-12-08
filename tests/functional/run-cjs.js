@@ -13,6 +13,10 @@
  * destructuring, spread, `for...of`, `Object.assign`, `Array.prototype.includes`,
  * or Promises.
  *
+ * After the scenarios, it checks the one result that depends on the engine and so cannot be
+ * in `golden.json`: what a key named `__proto__` gives (see
+ * `findPrototypeAccessorKeyProblems`).
+ *
  * This is the one file in the repository that cannot be TypeScript: Node.js 0.4
  * predates every TypeScript runtime, and shipping a compiled copy would defeat
  * the point of a dependency-free runner that exercises the real published
@@ -306,6 +310,88 @@ for (var scenarioIndex = 0; scenarioIndex < scenarios.length; scenarioIndex++) {
     console.log('  actual:   ' + JSON.stringify(actual))
   }
 }
+
+// ---------------------------------------------------------------------------
+// The `__proto__` key: the one result that depends on the engine
+// ---------------------------------------------------------------------------
+
+/**
+ * Check what a key named `__proto__` gives on this engine, and return what it found wrong.
+ *
+ * It is the one input whose result is not the same on every supported engine, so it cannot be
+ * a scenario of `golden.json`:
+ *
+ * - Where an object can own a property of that name (every current engine), `getProperties()`
+ *   and `toObject()` return the key with its value.
+ * - Where it cannot (Node.js 0.4.0: every object reports `__proto__` as its own property, and
+ *   neither an assignment nor `Object.defineProperty` stores a string under it), the two leave
+ *   the key out. They do not throw, they return the other keys, and the prototype of the
+ *   object they return is untouched.
+ *
+ * What does not put the key in a plain object handles it the same way everywhere:
+ * `getKeyCollisions()`, checked here, and `format()`, which a scenario covers.
+ */
+function findPrototypeAccessorKeyProblems(canOwnKey) {
+  var input = '__proto__ = one\nother = two\n__proto__ = three'
+  var expectedKeys = canOwnKey ? ['__proto__', 'other'] : ['other']
+  var problems = []
+  var results
+
+  try {
+    results = [
+      ['getProperties()', getProperties(input)],
+      ['Properties#toObject()', new Properties(input).toObject()],
+    ]
+    for (var index = 0; index < results.length; index++) {
+      var label = results[index][0]
+      var result = results[index][1]
+      var keys = Object.keys(result).sort()
+      if (!deepEqual(keys, expectedKeys)) {
+        problems.push(label + ' has the keys ' + JSON.stringify(keys))
+      }
+      if (canOwnKey && result.__proto__ !== 'three') {
+        problems.push(label + ' has the value ' + JSON.stringify(result.__proto__))
+      }
+      if (result.other !== 'two') {
+        problems.push(label + ' lost the value of another key')
+      }
+      if (Object.getPrototypeOf(result) !== Object.prototype) {
+        problems.push(label + ' changed the prototype of its result')
+      }
+    }
+
+    var collisions = new Properties(input).getKeyCollisions()
+    if (
+      collisions.length !== 1 ||
+      collisions[0].key !== '__proto__' ||
+      collisions[0].nodes.length !== 2
+    ) {
+      problems.push('getKeyCollisions() does not report the key once, with its two nodes')
+    }
+  } catch (error) {
+    problems.push('threw ' + (error && error.message ? error.message : error))
+  }
+
+  return problems
+}
+
+// On Node.js 0.4.0, `__proto__` is an own property of every object.
+var canOwnPrototypeAccessorKey = !Object.prototype.hasOwnProperty.call({}, '__proto__')
+var prototypeAccessorKeyProblems = findPrototypeAccessorKeyProblems(canOwnPrototypeAccessorKey)
+for (var problemIndex = 0; problemIndex < prototypeAccessorKeyProblems.length; problemIndex++) {
+  failCount++
+  console.log('FAIL [__proto__ key]: ' + prototypeAccessorKeyProblems[problemIndex])
+}
+console.log(
+  '[run-cjs] Node ' +
+    process.version +
+    ' (' +
+    modeLabel +
+    '): a `__proto__` key is ' +
+    (canOwnPrototypeAccessorKey
+      ? 'returned by getProperties() and toObject()'
+      : 'left out by getProperties() and toObject() (this engine cannot store it in an object)')
+)
 
 if (failCount > 0) {
   console.log(
