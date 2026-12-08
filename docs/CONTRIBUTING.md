@@ -103,20 +103,14 @@ once, in `dist/esm`. It declares those modules for the whole program that loads 
 copies in one program do not compile unless the project sets `skipLibCheck`
 (`Duplicate identifier 'properties'`), and some programs load the declarations of both builds:
 a `node16` project in which an ES module and a CommonJS module both import the package, for
-instance. The CommonJS declarations import the one of `dist/esm`.
-`dist/cjs/properties-file.d.ts`, which was a copy up to version 5.0.7, only refers to it with a
-`/// <reference path>` directive, so that a project that names that path still gets the
-declaration. Two uses of paths that `exports` does not name were lost with the copy: a project
-that names that path and sets `noResolve`, which keeps the compiler from following the
-directive, and a copy of `dist/cjs` taken without `dist/esm`. No entry point goes through that
-file (the build fails if one does): a tool that copies the declarations an entry point imports
-into one file (`rollup-plugin-dts`) does not always follow the directive. Once the stubs are
-written, the build type-checks programs that import a `.properties` file, without
-`skipLibCheck` (`src/build-scripts/verify-entry-types.ts`): one that imports every entry point
-under `node10` resolution, one in which an ES module and a CommonJS module both import every
-entry point under `node16` resolution, which loads the declarations of both builds, one per
-declaration file that has to bring that declaration on its own (in each build, the main entry,
-the bundler files and `properties-file.d.ts`), and one that loads all those files together.
+instance. The CommonJS declarations import the one of `dist/esm`, and `dist/cjs` has no file of
+that name. Once the stubs are written, the build type-checks programs that import a
+`.properties` file, without `skipLibCheck` (`src/build-scripts/verify-entry-types.ts`): one
+that imports every entry point under `node10` resolution, one in which an ES module and a
+CommonJS module both import every entry point under `node16` resolution, which loads the
+declarations of both builds, and two per entry point that declares those modules (the main entry
+and the bundler integrations), which import that entry point only, from an ES module, then from
+a CommonJS module.
 
 ### Parser design
 

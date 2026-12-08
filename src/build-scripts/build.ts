@@ -61,8 +61,8 @@ const appendFileTypeDeclaration = (
 
 // Copy the .properties file type declaration (not a module, so TSC doesn't emit it).
 // It declares `*.properties` modules for the whole program that loads it, so the package has one
-// copy of it, here in dist/esm: the CJS build gets a file that refers to this one, not a copy
-// of it (see "Generate CJS build from ESM" below).
+// copy of it, here in dist/esm: the declarations of the CJS build import this one, and that
+// build has no copy of it (see "Generate CJS build from ESM" below).
 const declarationSource = './src/properties-file.d.ts'
 const declarationTarget = 'dist/esm/properties-file.d.ts'
 console.log(`   🧬 Copying ${declarationSource} to ${declarationTarget}`)
@@ -257,17 +257,8 @@ for (const importerPath of declarationImporterPaths) {
   )
 }
 
-// The file next to them, which was a copy up to version 5.0.7, becomes a file that only refers
-// to the one of the ESM build: a project can name its path without importing an entry point
-// (in the `files` of its `tsconfig.json`, for instance), and still gets the declaration that
-// way. It is a `/// <reference path>` directive and not an import because TypeScript before 5.0
-// does not resolve an import whose path ends in `.d.ts`. The CJS declarations do not go through
-// this file, because a tool that copies the declarations an entry point imports into one file
-// (`rollup-plugin-dts`) does not always follow the directive: the type check of the entry
-// points fails if they load it. Two uses of paths that `exports` does not name are lost with the
-// copy: a project that names this file and sets `noResolve` no longer gets the declaration
-// from it, since the compiler does not follow the directive then either, and a copy of
-// `dist/cjs` taken without `dist/esm` no longer has the declaration.
+// The file next to them, the copy of that declaration, is deleted: nothing in the CJS build
+// imports it anymore.
 //
 // The alternative that keeps a copy per build was tried and dropped: TypeScript lets two files
 // declare `properties` when both write it as an exported `var` of the same type, but a project
@@ -275,12 +266,9 @@ for (const importerPath of declarationImporterPaths) {
 // the compiler loads first, and sets `skipLibCheck`, compiles with the `const` of 5.0.7 and not
 // with a `var`: the error moves from the package's file, which `skipLibCheck` hides, to the
 // project's.
-const cjsDeclarationTarget = 'dist/cjs/properties-file.d.ts'
-console.log(`   🔗 Writing ${cjsDeclarationTarget}, which refers to ${declarationTarget}`)
-writeFileSync(
-  cjsDeclarationTarget,
-  `// The declaration of \`.properties\` modules is in the ESM build: one copy for both builds.${EOL}/// <reference path="../esm/properties-file.d.ts" />${EOL}`
-)
+const cjsDeclarationCopy = 'dist/cjs/properties-file.d.ts'
+console.log(`   🧹 Deleting ${cjsDeclarationCopy}, the copy of ${declarationTarget}`)
+rmSync(cjsDeclarationCopy)
 
 // Convert ESM JavaScript to CommonJS via SWC.
 for (const filePath of getFilePaths('dist/cjs', REGEX_JS_FILES)) {
@@ -349,31 +337,23 @@ generateSubpathStubs('package.json')
 
 /**
  * +------------------------------------------------------------------+
- * |               Type-check the entry points together               |
+ * |         Type-check the declarations of the entry points          |
  * +------------------------------------------------------------------+
  *
  * Two programs that import every entry point at once, without `skipLibCheck`: one resolved as
  * TypeScript's `node10` resolution does (the root `types` field, and the stubs written above),
  * and one in which an ES module and a CommonJS module both import them through the `exports`
- * map, which loads the declarations of both builds, and must not load the file of the CJS build
- * that only refers to the declaration of `.properties` modules. Then one program per
- * declaration file that has to bring that declaration on its own: in each build, the main
- * index types, the bundler integration types and `properties-file.d.ts`. Then one program that
- * loads all those files together, where a second copy of the declaration would show. Each of
- * these programs imports a `.properties` file — see `verify-entry-types.ts`.
+ * map, which loads the declarations of both builds. Then two programs per entry point that
+ * declares `.properties` modules (the main entry and the bundler integrations), which import
+ * that entry point only: one from an ES module, one from a CommonJS module. Each of these
+ * programs imports a `.properties` file — see `verify-entry-types.ts`.
  */
 
-console.log(`${EOL}🏃 Running build step: type-check the entry points together.${EOL}`)
+console.log(`${EOL}🏃 Running build step: type-check the declarations of the entry points.${EOL}`)
 
 verifyLegacyTypes('package.json')
-verifyMixedFormatTypes('package.json', [cjsDeclarationTarget])
-const declarationPaths = ['properties-file.d.ts', ...declarationImporterPaths].flatMap(
-  (declarationPath) => [`dist/esm/${declarationPath}`, `dist/cjs/${declarationPath}`]
-)
-for (const declarationPath of declarationPaths) {
-  verifyPropertiesDeclaration('package.json', [declarationPath])
-}
-verifyPropertiesDeclaration('package.json', declarationPaths)
+verifyMixedFormatTypes('package.json')
+verifyPropertiesDeclaration('package.json')
 
 /**
  * +------------------------------------------------------------------+

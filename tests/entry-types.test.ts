@@ -1,5 +1,5 @@
 /**
- * Unit tests for the type checks of the entry points of the package, together
+ * Unit tests for the type checks of the declarations of the entry points of the package
  * (`src/build-scripts/verify-entry-types.ts`).
  *
  * Every test runs a check on a scratch package in its own temporary directory, laid out like
@@ -11,7 +11,7 @@
  * `src/build-scripts/**` is excluded from coverage, so these tests are the only thing
  * exercising the checks.
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
@@ -35,11 +35,9 @@ const AMBIENT_DECLARATION = [
 type AmbientLayout =
   /** One copy, in the ESM build, which the CommonJS build imports too (the real package). */
   | 'shared'
-  /** One copy, in the ESM build; the CommonJS entry points go through the file that refers to it. */
-  | 'referred'
   /** One copy in each build. */
   | 'per-build'
-  /** Nowhere: the file of each build declares nothing and refers to nothing. */
+  /** Nowhere: the file of each build declares nothing. */
   | 'missing'
 
 /** A build of a scratch package. */
@@ -47,11 +45,10 @@ type Build = 'esm' | 'cjs'
 
 /**
  * The file of a build at the path of the ambient declaration, by layout. In the real package,
- * the one of the CommonJS build only refers to the declaration, for a project that names it.
+ * the CommonJS build has none.
  */
-const BUILD_AMBIENT_FILE: Record<AmbientLayout, Record<Build, string>> = {
-  shared: { esm: AMBIENT_DECLARATION, cjs: '/// <reference path="../esm/ambient.d.ts" />\n' },
-  referred: { esm: AMBIENT_DECLARATION, cjs: '/// <reference path="../esm/ambient.d.ts" />\n' },
+const BUILD_AMBIENT_FILE: Record<AmbientLayout, Partial<Record<Build, string>>> = {
+  shared: { esm: AMBIENT_DECLARATION },
   'per-build': { esm: AMBIENT_DECLARATION, cjs: AMBIENT_DECLARATION },
   missing: { esm: 'export {}\n', cjs: 'export {}\n' },
 }
@@ -71,8 +68,9 @@ const getBuildDeclarations = (
   build: Build
 ): Record<string, string> => {
   const ambientDirectory = ambientLayout === 'shared' && build === 'cjs' ? '../esm/' : './'
+  const ambientFile = BUILD_AMBIENT_FILE[ambientLayout][build]
   return {
-    'ambient.d.ts': BUILD_AMBIENT_FILE[ambientLayout][build],
+    ...(ambientFile !== undefined && { 'ambient.d.ts': ambientFile }),
     'index.d.ts': [
       `import '${ambientDirectory}ambient.d.ts'`,
       'export declare const getProperties: (content: string | Buffer) => Record<string, string>',
@@ -166,6 +164,10 @@ const createPackage = (options: PackageOptions = {}): string => {
     const buildDeclarations = getBuildDeclarations(ambientLayout, build)
     for (const [filePath, content] of Object.entries(buildDeclarations)) {
       writePackageFile(packageRootPath, `dist/${build}/${filePath}`, content)
+      // The ambient declaration has no JavaScript file next to it, as in the real package.
+      if (filePath === 'ambient.d.ts') {
+        continue
+      }
       writePackageFile(packageRootPath, `dist/${build}/${filePath.replace(/\.d\.ts$/, '.js')}`, '')
     }
   }
@@ -213,7 +215,19 @@ const writeStubTypes = (packageJsonPath: string, stubDirectory: string, types: s
   )
 }
 
-describe('type checks of the entry points together (verify-entry-types)', () => {
+/**
+ * Remove the import of the ambient declaration from a declaration file of a scratch package.
+ *
+ * @param packageJsonPath - The scratch package's `package.json`.
+ * @param filePath - The declaration file, relative to the package root.
+ */
+const removeAmbientImport = (packageJsonPath: string, filePath: string): void => {
+  const absolutePath = path.join(path.dirname(packageJsonPath), filePath)
+  const lines = readFileSync(absolutePath, 'utf8').split('\n')
+  writeFileSync(absolutePath, lines.filter((line) => !line.includes('ambient.d.ts')).join('\n'))
+}
+
+describe('type checks of the declarations of the entry points (verify-entry-types)', () => {
   // Each check compiles a program with the declarations of Node.js.
   jest.setTimeout(60_000)
 
@@ -361,7 +375,7 @@ describe('type checks of the entry points together (verify-entry-types)', () => 
   describe('from an ES module and a CommonJS module (verifyMixedFormatTypes)', () => {
     it('accepts builds that share one copy of the ambient declaration', () => {
       expect(() => {
-        verifyMixedFormatTypes(createPackage(), [])
+        verifyMixedFormatTypes(createPackage())
       }).not.toThrow()
     })
 
@@ -369,7 +383,7 @@ describe('type checks of the entry points together (verify-entry-types)', () => 
       const packageJsonPath = createPackage({ ambientLayout: 'per-build' })
 
       expect(() => {
-        verifyMixedFormatTypes(packageJsonPath, [])
+        verifyMixedFormatTypes(packageJsonPath)
       }).toThrow(
         `🚨 The entry points of ${packageJsonPath} do not type-check together in a "node16" ` +
           'program that imports them from an ES module and from a CommonJS module:\n' +
@@ -384,52 +398,13 @@ describe('type checks of the entry points together (verify-entry-types)', () => 
         const packageJsonPath = createPackage({ ambientLayout: 'missing' })
 
         expect(() => {
-          verifyMixedFormatTypes(packageJsonPath, [])
+          verifyMixedFormatTypes(packageJsonPath)
         }).toThrow(
           `   __verify-mixed-format-types__.${extension}(4,28): TS2307: Cannot find module ` +
             "'./file.properties' or its corresponding type declarations."
         )
       }
     )
-
-    it('accepts entry points that do not load the file that none is meant to load', () => {
-      const packageJsonPath = createPackage()
-
-      expect(() => {
-        verifyMixedFormatTypes(packageJsonPath, ['dist/cjs/ambient.d.ts'])
-      }).not.toThrow()
-    })
-
-    it('rejects entry points that load a file that no entry point is meant to load', () => {
-      const packageJsonPath = createPackage({ ambientLayout: 'referred' })
-
-      expect(() => {
-        verifyMixedFormatTypes(packageJsonPath, [])
-      }).not.toThrow()
-      expect(() => {
-        verifyMixedFormatTypes(packageJsonPath, ['dist/esm/ambient.d.ts', 'dist/cjs/ambient.d.ts'])
-      }).toThrow(
-        `🚨 The entry points of ${packageJsonPath} load dist/esm/ambient.d.ts, ` +
-          'dist/cjs/ambient.d.ts, which no entry point is meant to load'
-      )
-      expect(() => {
-        verifyMixedFormatTypes(packageJsonPath, ['dist/cjs/ambient.d.ts'])
-      }).toThrow(
-        `🚨 The entry points of ${packageJsonPath} load dist/cjs/ambient.d.ts, which no entry ` +
-          'point is meant to load'
-      )
-    })
-
-    it('rejects a file that no entry point is meant to load and that does not exist', () => {
-      const packageJsonPath = createPackage()
-
-      expect(() => {
-        verifyMixedFormatTypes(packageJsonPath, ['dist/cjs/ambient.d.ts', 'dist/cjs/renamed.d.ts'])
-      }).toThrow(
-        `🚨 dist/cjs/renamed.d.ts, which no entry point of ${packageJsonPath} is meant to load, ` +
-          'does not exist'
-      )
-    })
 
     it('finds the entry points through the "exports" map, not through the stubs', () => {
       const packageJsonPath = createPackage()
@@ -438,7 +413,7 @@ describe('type checks of the entry points together (verify-entry-types)', () => 
       }
 
       expect(() => {
-        verifyMixedFormatTypes(packageJsonPath, [])
+        verifyMixedFormatTypes(packageJsonPath)
       }).not.toThrow()
     })
 
@@ -456,7 +431,7 @@ describe('type checks of the entry points together (verify-entry-types)', () => 
       })
 
       expect(() => {
-        verifyMixedFormatTypes(packageJsonPath, [])
+        verifyMixedFormatTypes(packageJsonPath)
       }).toThrow(
         '   dist/cjs/editor/index.d.ts(1,31): TS1541: Type-only import of an ECMAScript module ' +
           "from a CommonJS module must have a 'resolution-mode' attribute."
@@ -473,7 +448,7 @@ describe('type checks of the entry points together (verify-entry-types)', () => 
         rmSync(path.join(path.dirname(packageJsonPath), `dist/${build}/editor/index.d.ts`))
 
         expect(() => {
-          verifyMixedFormatTypes(packageJsonPath, [])
+          verifyMixedFormatTypes(packageJsonPath)
         }).toThrow(
           `   __verify-mixed-format-types__.${extension}(2,25): TS7016: Could not find a ` +
             "declaration file for module 'scratch/editor'."
@@ -485,7 +460,7 @@ describe('type checks of the entry points together (verify-entry-types)', () => 
       const packageJsonPath = createPackage()
 
       expect(() => {
-        verifyMixedFormatTypes(packageJsonPath, [], [])
+        verifyMixedFormatTypes(packageJsonPath, [])
       }).toThrow(
         "   dist/cjs/index.d.ts(2,56): TS2591: Cannot find name 'Buffer'. Do you need to install " +
           'type definitions for node?'
@@ -503,97 +478,73 @@ describe('type checks of the entry points together (verify-entry-types)', () => 
       writeFileSync(packageJsonPath, JSON.stringify({ ...nameField, exports: {} }))
 
       expect(() => {
-        verifyMixedFormatTypes(packageJsonPath, [])
+        verifyMixedFormatTypes(packageJsonPath)
       }).toThrow(`🚨 ${packageJsonPath} has no "name" to import its entry points by`)
     })
   })
 
-  describe('of declaration files loaded by their path (verifyPropertiesDeclaration)', () => {
-    it.each<[string, AmbientLayout]>([
-      ['dist/esm/ambient.d.ts', 'shared'],
-      ['dist/cjs/ambient.d.ts', 'shared'],
-      ['dist/esm/index.d.ts', 'shared'],
-      ['dist/cjs/index.d.ts', 'shared'],
-      ['dist/esm/bundler/webpack.d.ts', 'shared'],
-      ['dist/cjs/bundler/webpack.d.ts', 'shared'],
-      ['dist/esm/ambient.d.ts', 'per-build'],
-      ['dist/cjs/ambient.d.ts', 'per-build'],
-      ['dist/cjs/index.d.ts', 'per-build'],
+  describe('of one entry point at a time (verifyPropertiesDeclaration)', () => {
+    it('accepts a main entry and a bundler entry that each declare "*.properties" modules', () => {
+      // The editor entry does not declare them, and is not one that has to.
+      expect(() => {
+        verifyPropertiesDeclaration(createPackage())
+      }).not.toThrow()
+    })
+
+    it.each<[string, string, string, string]>([
+      ['scratch', 'dist/esm/index.d.ts', 'an ES module', 'mts'],
+      ['scratch', 'dist/cjs/index.d.ts', 'a CommonJS module', 'cts'],
+      ['scratch/bundler/webpack', 'dist/esm/bundler/webpack.d.ts', 'an ES module', 'mts'],
+      ['scratch/bundler/webpack', 'dist/cjs/bundler/webpack.d.ts', 'a CommonJS module', 'cts'],
     ])(
-      'accepts %s, which brings the declaration of "*.properties" modules (%s ambient declaration)',
-      (declarationPath, ambientLayout) => {
-        const packageJsonPath = createPackage({ ambientLayout })
-
-        expect(() => {
-          verifyPropertiesDeclaration(packageJsonPath, [declarationPath])
-        }).not.toThrow()
-      }
-    )
-
-    it.each(['esm', 'cjs'])(
-      'rejects the declarations of an entry point that do not load the ambient declaration (%s build)',
-      (build) => {
+      'rejects "%s" when %s does not import the ambient declaration, which the other entry points hide',
+      (specifier, declarationPath, moduleFormat, extension) => {
         const packageJsonPath = createPackage()
+        removeAmbientImport(packageJsonPath, declarationPath)
 
         expect(() => {
-          verifyPropertiesDeclaration(packageJsonPath, [`dist/${build}/editor/index.d.ts`])
+          verifyMixedFormatTypes(packageJsonPath)
+        }).not.toThrow()
+        expect(() => {
+          verifyPropertiesDeclaration(packageJsonPath)
         }).toThrow(
-          "   __verify-properties-declaration__.ts(1,28): TS2307: Cannot find module './file.properties' " +
-            'or its corresponding type declarations.'
+          `🚨 A program in which ${moduleFormat} imports "${specifier}" of ${packageJsonPath} and a ` +
+            '".properties" file does not type-check:\n' +
+            `   __verify-properties-declaration__.${extension}(2,28): TS2307: Cannot find module ` +
+            "'./file.properties' or its corresponding type declarations."
         )
       }
     )
 
-    it('rejects declarations that need a type package the program does not load', () => {
-      const packageJsonPath = createPackage()
-
-      expect(() => {
-        verifyPropertiesDeclaration(packageJsonPath, ['dist/cjs/index.d.ts'], [])
-      }).toThrow("   dist/cjs/index.d.ts(2,56): TS2591: Cannot find name 'Buffer'.")
-    })
-
-    it('accepts the file of each build together when the ambient declaration exists once', () => {
-      const packageJsonPath = createPackage()
-
-      expect(() => {
-        verifyPropertiesDeclaration(packageJsonPath, [
-          'dist/esm/ambient.d.ts',
-          'dist/cjs/ambient.d.ts',
-        ])
-      }).not.toThrow()
-    })
-
-    it('rejects the file of each build together when each is a copy of the ambient declaration', () => {
-      const packageJsonPath = createPackage({ ambientLayout: 'per-build' })
-
-      expect(() => {
-        verifyPropertiesDeclaration(packageJsonPath, [
-          'dist/esm/ambient.d.ts',
-          'dist/cjs/ambient.d.ts',
-        ])
-      }).toThrow(
-        `🚨 A program that loads dist/esm/ambient.d.ts, dist/cjs/ambient.d.ts of ${packageJsonPath} ` +
-          'and imports a ".properties" file does not type-check:\n' +
-          "   dist/cjs/ambient.d.ts(3,12): TS2300: Duplicate identifier 'properties'.\n" +
-          "   dist/esm/ambient.d.ts(3,12): TS2300: Duplicate identifier 'properties'."
-      )
-    })
-
-    it('rejects a file that does not declare "*.properties" modules', () => {
+    it('rejects entry points that import a file that declares nothing', () => {
       const packageJsonPath = createPackage({ ambientLayout: 'missing' })
 
       expect(() => {
-        verifyPropertiesDeclaration(packageJsonPath, ['dist/esm/ambient.d.ts'])
+        verifyPropertiesDeclaration(packageJsonPath)
       }).toThrow(
-        `🚨 A program that loads dist/esm/ambient.d.ts of ${packageJsonPath} and imports a ` +
-          '".properties" file does not type-check:\n' +
-          "   __verify-properties-declaration__.ts(1,28): TS2307: Cannot find module './file.properties' " +
+        "   __verify-properties-declaration__.mts(2,28): TS2307: Cannot find module './file.properties' " +
           'or its corresponding type declarations.'
       )
     })
 
-    it('rejects a file that gives the "properties" of a ".properties" module another type', () => {
-      const packageJsonPath = createPackage({ ambientLayout: 'missing' })
+    it('rejects entry points that import the ambient declaration from a path with no file', () => {
+      const packageJsonPath = createPackage()
+      rmSync(path.join(path.dirname(packageJsonPath), 'dist/esm/ambient.d.ts'))
+
+      expect(() => {
+        verifyPropertiesDeclaration(packageJsonPath)
+      }).toThrow(
+        `🚨 A program in which an ES module imports "scratch" of ${packageJsonPath} and a ` +
+          '".properties" file does not type-check:\n' +
+          "   __verify-properties-declaration__.mts(2,28): TS2307: Cannot find module './file.properties' " +
+          'or its corresponding type declarations.\n' +
+          '   dist/esm/index.d.ts(1,8): TS2882: Cannot find module or type declarations for ' +
+          "side-effect import of './ambient.d.ts'."
+      )
+    })
+
+    it('rejects an ambient declaration that gives the "properties" of a module another type', () => {
+      const packageJsonPath = createPackage()
       writePackageFile(
         path.dirname(packageJsonPath),
         'dist/esm/ambient.d.ts',
@@ -601,41 +552,37 @@ describe('type checks of the entry points together (verify-entry-types)', () => 
       )
 
       expect(() => {
-        verifyPropertiesDeclaration(packageJsonPath, ['dist/esm/ambient.d.ts'])
+        verifyPropertiesDeclaration(packageJsonPath)
       }).toThrow(
-        "   __verify-properties-declaration__.ts(2,14): TS2322: Type 'number' is not assignable to " +
+        "   __verify-properties-declaration__.mts(3,14): TS2322: Type 'number' is not assignable to " +
           "type 'string'."
       )
     })
 
-    it('rejects a file that refers to a declaration that does not exist', () => {
+    it('rejects declarations that need a type package the program does not load', () => {
       const packageJsonPath = createPackage()
-      rmSync(path.join(path.dirname(packageJsonPath), 'dist/esm/ambient.d.ts'))
 
       expect(() => {
-        verifyPropertiesDeclaration(packageJsonPath, ['dist/cjs/ambient.d.ts'])
-      }).toThrow(
-        / {3}dist\/cjs\/ambient\.d\.ts\(1,22\): TS6053: File '.*ambient\.d\.ts' not found\./
-      )
+        verifyPropertiesDeclaration(packageJsonPath, [])
+      }).toThrow("   dist/esm/index.d.ts(2,56): TS2591: Cannot find name 'Buffer'.")
     })
 
-    it('rejects a file that does not exist', () => {
-      const packageJsonPath = createPackage()
+    it('rejects a package.json without a "name" field', () => {
+      const packageRootPath = mkdtempSync(path.join(tmpdir(), 'entry-types-'))
+      temporaryDirectories.push(packageRootPath)
+      const packageJsonPath = path.join(packageRootPath, 'package.json')
+      writeFileSync(packageJsonPath, JSON.stringify({ exports: {} }))
 
       expect(() => {
-        verifyPropertiesDeclaration(packageJsonPath, ['dist/esm/nothing.d.ts'])
-      }).toThrow(/ {3}TS6053: File '.*nothing\.d\.ts' not found\./)
+        verifyPropertiesDeclaration(packageJsonPath)
+      }).toThrow(`🚨 ${packageJsonPath} has no "name" to import its entry points by`)
     })
   })
 
   it.each([
     ['verifyLegacyTypes', verifyLegacyTypes],
-    [
-      'verifyMixedFormatTypes',
-      (packageJsonPath: string): void => {
-        verifyMixedFormatTypes(packageJsonPath, [])
-      },
-    ],
+    ['verifyMixedFormatTypes', verifyMixedFormatTypes],
+    ['verifyPropertiesDeclaration', verifyPropertiesDeclaration],
   ])('%s rejects a package.json without an "exports" map', (_name, verify) => {
     const packageRootPath = mkdtempSync(path.join(tmpdir(), 'entry-types-'))
     temporaryDirectories.push(packageRootPath)

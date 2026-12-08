@@ -1,6 +1,6 @@
 /**
- * Type checks of the entry points of the package, together (invoked from `build.ts`, once the
- * legacy subpath resolution stubs are written — see `generate-subpath-stubs.ts`).
+ * Type checks of the declarations of the entry points of the package (invoked from `build.ts`,
+ * once the legacy subpath resolution stubs are written — see `generate-subpath-stubs.ts`).
  *
  * `attw` (`npm run check-package`) checks that each entry point resolves in every resolution
  * mode, one entry point and one module format at a time. It does not compile a program that
@@ -10,7 +10,7 @@
  * modules (`properties-file.d.ts`), which the main entry and the bundler files import, would
  * declare `properties` twice if each build had its own copy
  * (`TS2300: Duplicate identifier 'properties'`). The build writes one copy for that reason, in
- * `dist/esm`, which the file of that name in `dist/cjs` refers to (see `build.ts`).
+ * `dist/esm`, which the declarations of both builds import (see `build.ts`).
  *
  * Each check compiles one program without `skipLibCheck` (which would hide an error located in
  * a declaration file, as `// @ts-ignore` cannot), and fails the build on any error located in a
@@ -23,11 +23,10 @@
  * - {@link verifyMixedFormatTypes} imports every entry point at once from an ES module and from
  *   a CommonJS module of the same `node16` program: through the `import` condition of the
  *   `exports` map for the first, and through its `require` condition for the second. That
- *   program loads the declarations of both builds. It must not load the files that no entry
- *   point is meant to reach.
- * - {@link verifyPropertiesDeclaration} loads declaration files of the build by their path: one
- *   on its own (the declarations of one entry point, or the `properties-file.d.ts` of a build,
- *   which a project can name in the `files` of its `tsconfig.json`), or several together.
+ *   program loads the declarations of both builds.
+ * - {@link verifyPropertiesDeclaration} imports one entry point at a time, from an ES module,
+ *   then from a CommonJS module: an entry point that declares `*.properties` modules has to do
+ *   so without the other entry points.
  *
  * Every program also imports a `.properties` file and uses the type of its `properties`, so a
  * build whose declarations no longer declare `*.properties` modules fails as well, and not only
@@ -36,7 +35,7 @@
  * The source files of these programs are never written: the compiler host serves them from
  * memory, as files at the package root, so that their imports are resolved from there.
  */
-import { existsSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import path from 'node:path'
 
 import {
@@ -49,7 +48,7 @@ import {
   ModuleResolutionKind,
 } from 'typescript'
 
-import type { CompilerHost, CompilerOptions, Diagnostic, Program } from 'typescript'
+import type { CompilerHost, CompilerOptions, Diagnostic } from 'typescript'
 
 /** The directory of the build output, at the package root. */
 const DIST_DIRECTORY = 'dist'
@@ -67,8 +66,14 @@ const MIXED_FORMAT_ENTRY_FILE_NAMES = [
   '__verify-mixed-format-types__.cts',
 ]
 
-/** The name of the source file of the program that loads one declaration file of the build. */
-const DECLARATION_ENTRY_FILE_NAME = '__verify-properties-declaration__.ts'
+/**
+ * The name of the source file of each program that imports one entry point, by what that file
+ * is under `node16` resolution (see {@link MIXED_FORMAT_ENTRY_FILE_NAMES}).
+ */
+const SINGLE_ENTRY_FILE_NAMES = {
+  'an ES module': '__verify-properties-declaration__.mts',
+  'a CommonJS module': '__verify-properties-declaration__.cts',
+}
 
 /**
  * What every program ends with: the import of a `.properties` file, and a use of the type that
@@ -118,6 +123,45 @@ const readManifest = (packageJsonPath: string): Manifest => {
     subpaths: Object.keys(packageJson.exports),
   }
 }
+
+/** What the checks that import the entry points by the name of the package read. */
+type NamedManifest = {
+  /** The name of the package. */
+  name: string
+  /** The keys of its `exports` map (`.`, `./editor`, `./bundler/webpack`, …). */
+  subpaths: string[]
+}
+
+/**
+ * Read the name of a package and the keys of its `exports` map, for a check that imports the
+ * entry points by that name: `node16` resolution, like Node.js, finds a package that imports
+ * itself by its name through its own `exports` map, so no copy of the package has to be
+ * installed under that name.
+ *
+ * @param packageJsonPath - The path to the package's `package.json`.
+ *
+ * @returns What the check reads in it.
+ *
+ * @throws An error if it has no `exports` map, or no name to import.
+ */
+const readNamedManifest = (packageJsonPath: string): NamedManifest => {
+  const { name, subpaths } = readManifest(packageJsonPath)
+  if (typeof name !== 'string' || name === '') {
+    throw new Error(`🚨 ${packageJsonPath} has no "name" to import its entry points by`)
+  }
+  return { name, subpaths }
+}
+
+/**
+ * Check whether an entry point is one whose declarations declare `*.properties` modules: the
+ * main entry and the bundler integrations.
+ *
+ * @param subpath - The key of the entry point in the `exports` map.
+ *
+ * @returns `true` if a project that imports that entry point can import a `.properties` file.
+ */
+const hasPropertiesDeclaration = (subpath: string): boolean =>
+  subpath === '.' || subpath.startsWith('./bundler/')
 
 /**
  * Get the compiler options every check has: the declaration files checked like any other file
@@ -170,25 +214,15 @@ const formatDiagnostic = (diagnostic: Diagnostic, packageRootPath: string): stri
   return `${filePath}(${line + 1},${character + 1}): ${message}`
 }
 
-/** The files a program starts from. */
-type ProgramRoots = {
-  /** The source of each file that exists in memory only, by file name at the package root. */
-  sources: Record<string, string>
-  /** The files of the package to start from as well, relative to the package root. */
-  packageFiles?: string[]
-}
-
 /**
  * Compile a program whose source files exist in memory only, at the package root, and fail on
  * the errors that are the package's.
  *
  * @param packageJsonPath - The path to the package's `package.json`.
- * @param roots - The files the program starts from.
+ * @param sources - The source of each file of the program, by file name at the package root.
  * @param options - The compiler options of the program.
  * @param failure - What it means that the program does not compile: the first line of the
  * error, before the list of what the compiler reports.
- *
- * @returns The program, which compiles.
  *
  * @throws An error listing every diagnostic that has no file (a compiler option that is refused,
  * a type package that cannot be found) or is located in a file of the package: a file of the
@@ -197,20 +231,17 @@ type ProgramRoots = {
  */
 const typeCheckProgram = (
   packageJsonPath: string,
-  roots: ProgramRoots,
+  sources: Record<string, string>,
   options: CompilerOptions,
   failure: string
-): Program => {
+): void => {
   const packageRootPath = path.resolve(path.dirname(packageJsonPath))
-  const rootNames = (roots.packageFiles ?? []).map((packageFile) =>
-    path.join(packageRootPath, packageFile)
-  )
-  const sourceByPath = new Map<string, string>()
-  for (const [fileName, source] of Object.entries(roots.sources)) {
-    const sourcePath = path.join(packageRootPath, fileName)
-    rootNames.push(sourcePath)
-    sourceByPath.set(sourcePath, source)
-  }
+  const sourceEntries = Object.entries(sources).map(([fileName, source]): [string, string] => [
+    path.join(packageRootPath, fileName),
+    source,
+  ])
+  const sourceByPath = new Map(sourceEntries)
+  const rootNames = sourceEntries.map(([sourcePath]) => sourcePath)
 
   /**
    * Get the source of a file the compiler asks for, if it is one of the program's source files,
@@ -262,7 +293,6 @@ const typeCheckProgram = (
           .join('\n')
     )
   }
-  return program
 }
 
 /**
@@ -293,11 +323,9 @@ export const verifyLegacyTypes = (
   typeCheckProgram(
     packageJsonPath,
     {
-      sources: {
-        [LEGACY_ENTRY_FILE_NAME]: getEntrySource(
-          subpaths.map((subpath) => (subpath === '.' ? './' : subpath))
-        ),
-      },
+      [LEGACY_ENTRY_FILE_NAME]: getEntrySource(
+        subpaths.map((subpath) => (subpath === '.' ? './' : subpath))
+      ),
     },
     {
       ...getCommonOptions(typePackages),
@@ -322,64 +350,34 @@ export const verifyLegacyTypes = (
  * first gets the declarations its `import` condition names and the second the ones its
  * `require` condition names, so the declarations of both builds are loaded in one program.
  *
- * Both modules import the entry points by the name of the package (`properties-file/editor`):
- * `node16` resolution, like Node.js, finds a package that imports itself by its name through
- * its own `exports` map, so no copy of the package has to be installed under that name.
+ * Both modules import the entry points by the name of the package (`properties-file/editor`,
+ * see {@link readNamedManifest}).
  *
  * @param packageJsonPath - The path to the package's `package.json`, with its build output next
  * to it.
- * @param unreachedPaths - The declaration files of the build that no entry point is meant to
- * load, relative to the package root: those that are only there for a project that names
- * their path (`dist/cjs/properties-file.d.ts`).
  * @param typePackages - The type packages the declarations of the package need. Only the tests
  * give another list than the default one.
  *
- * @throws An error if `package.json` has no name to import, if one of `unreachedPaths` names no
- * file (the program could never load it, so the check would never fail), an error listing what
- * does not compile (see {@link typeCheckProgram}), or an error listing the files the program
- * loads among those that no entry point is meant to load.
+ * @throws An error if `package.json` has no name to import, or an error listing what does not
+ * compile (see {@link typeCheckProgram}).
  */
 export const verifyMixedFormatTypes = (
   packageJsonPath: string,
-  unreachedPaths: string[],
   typePackages: string[] = TYPE_PACKAGES
 ): void => {
-  const { name, subpaths } = readManifest(packageJsonPath)
-  if (typeof name !== 'string' || name === '') {
-    throw new Error(`🚨 ${packageJsonPath} has no "name" to import its entry points by`)
-  }
-  const packageRootPath = path.resolve(path.dirname(packageJsonPath))
-  const missingPaths = unreachedPaths.filter(
-    (unreachedPath) => !existsSync(path.join(packageRootPath, unreachedPath))
-  )
-  if (missingPaths.length > 0) {
-    throw new Error(
-      `🚨 ${missingPaths.join(', ')}, which no entry point of ${packageJsonPath} is meant to ` +
-        `load, does not exist`
-    )
-  }
+  const { name, subpaths } = readNamedManifest(packageJsonPath)
   const entrySource = getEntrySource(subpaths.map((subpath) => path.posix.join(name, subpath)))
   const sources: Record<string, string> = {}
   for (const fileName of MIXED_FORMAT_ENTRY_FILE_NAMES) {
     sources[fileName] = entrySource
   }
-  const program = typeCheckProgram(
+  typeCheckProgram(
     packageJsonPath,
-    { sources },
+    sources,
     { ...getCommonOptions(typePackages), module: ModuleKind.Node16 },
     `The entry points of ${packageJsonPath} do not type-check together in a "node16" program ` +
       `that imports them from an ES module and from a CommonJS module`
   )
-  const reachedPaths = unreachedPaths.filter(
-    (unreachedPath) =>
-      program.getSourceFile(path.join(packageRootPath, unreachedPath)) !== undefined
-  )
-  if (reachedPaths.length > 0) {
-    throw new Error(
-      `🚨 The entry points of ${packageJsonPath} load ${reachedPaths.join(', ')}, which no entry ` +
-        `point is meant to load`
-    )
-  }
 
   console.log(
     `   ✅ ${subpaths.length} entry points type-check together when an ES module and a ` +
@@ -388,43 +386,43 @@ export const verifyMixedFormatTypes = (
 }
 
 /**
- * Type-check a program that loads declaration files of the build by their path and imports a
- * `.properties` file. With one file, it shows that the file brings the declaration of
- * `*.properties` modules on its own: the declarations of an entry point without those of the
- * other entry points, or the `properties-file.d.ts` of a build, which a project can name in the
- * `files` of its `tsconfig.json` to have the declaration without importing the package. With
- * several files, it shows that they do not bring that declaration twice.
+ * Type-check, for each entry point of the `exports` map of `package.json` that declares
+ * `*.properties` modules ({@link hasPropertiesDeclaration}), two programs that import that entry
+ * point only, then a `.properties` file: one from an ES module and one from a CommonJS module,
+ * under TypeScript's `node16` resolution. They show what a project that imports one entry point
+ * gets. A program that imports every entry point cannot: one entry point that brings the
+ * declaration is enough for all of them.
  *
  * @param packageJsonPath - The path to the package's `package.json`, with its build output next
  * to it.
- * @param declarationPaths - The declaration files to load, relative to the package root
- * (`dist/cjs/index.d.ts`).
  * @param typePackages - The type packages the declarations of the package need. Only the tests
  * give another list than the default one.
  *
- * @throws An error listing what does not compile (see {@link typeCheckProgram}): a file does
- * not exist or has an error, or the files do not bring the declaration of `*.properties`
- * modules exactly once.
+ * @throws An error if `package.json` has no name to import, or an error listing what does not
+ * compile in the first program that fails (see {@link typeCheckProgram}).
  */
 export const verifyPropertiesDeclaration = (
   packageJsonPath: string,
-  declarationPaths: string[],
   typePackages: string[] = TYPE_PACKAGES
 ): void => {
-  typeCheckProgram(
-    packageJsonPath,
-    {
-      sources: { [DECLARATION_ENTRY_FILE_NAME]: PROPERTIES_IMPORT_SOURCE },
-      packageFiles: declarationPaths,
-    },
-    { ...getCommonOptions(typePackages), module: ModuleKind.Node16 },
-    `A program that loads ${declarationPaths.join(', ')} of ${packageJsonPath} and imports a ` +
-      `".properties" file does not type-check`
-  )
+  const { name, subpaths } = readNamedManifest(packageJsonPath)
+  const specifiers = subpaths
+    .filter((subpath) => hasPropertiesDeclaration(subpath))
+    .map((subpath) => path.posix.join(name, subpath))
+  for (const specifier of specifiers) {
+    for (const [moduleFormat, fileName] of Object.entries(SINGLE_ENTRY_FILE_NAMES)) {
+      typeCheckProgram(
+        packageJsonPath,
+        { [fileName]: getEntrySource([specifier]) },
+        { ...getCommonOptions(typePackages), module: ModuleKind.Node16 },
+        `A program in which ${moduleFormat} imports "${specifier}" of ${packageJsonPath} and a ` +
+          `".properties" file does not type-check`
+      )
+    }
+  }
 
-  const loadedFiles =
-    declarationPaths.length === 1
-      ? declarationPaths.join('')
-      : `${declarationPaths.length} declaration files together`
-  console.log(`   ✅ ".properties" modules are declared for a program that loads ${loadedFiles}.`)
+  console.log(
+    `   ✅ ${specifiers.length} entry points declare ".properties" modules on their own, for an ` +
+      `ES module and for a CommonJS module.`
+  )
 }
