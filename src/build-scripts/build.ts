@@ -15,6 +15,11 @@ import { transformSync } from '@swc/core'
 import { minify_sync as minify } from 'terser'
 
 import { generateSubpathStubs } from './generate-subpath-stubs'
+import {
+  verifyLegacyTypes,
+  verifyMixedFormatTypes,
+  verifyPropertiesDeclaration,
+} from './verify-entry-types'
 import { verifyEs5Output } from './verify-es5-output'
 
 /** Matches ESM/CJS build files (`.js` and `.d.ts`). */
@@ -26,50 +31,6 @@ const REGEX_JS_FILES = /\.js$/
 /** Matches import/require paths without file extensions that need ESM extensions added. */
 const REGEX_EXTENSIONLESS_IMPORTS =
   /(?<importClause>from\s*|import\s*)(?<quote>["'])(?<modulePath>(?!.*\.(?:js|ts))(?:\.|\.?\.\/.*?)\.?)\k<quote>/g
-
-/**
- * +------------------------------------------------------------------+
- * |                    Add file type declarations                    |
- * +------------------------------------------------------------------+
- */
-
-console.log(`${EOL}🏃 Running build step: add file type declarations.${EOL}`)
-
-/**
- * Append a type declaration to another type file.
- *
- * @param targetTypeFilePath - The `.d.ts` file the import statement is appended to.
- * @param typeDeclarationFilePath - The declaration file to import, relative to the target.
- */
-const appendFileTypeDeclaration = (
-  targetTypeFilePath: string,
-  typeDeclarationFilePath: string
-): void => {
-  console.log(
-    `   🔗 Adding file type declaration (${typeDeclarationFilePath}) to ${targetTypeFilePath}`
-  )
-  writeFileSync(
-    targetTypeFilePath,
-    `${readFileSync(targetTypeFilePath, 'utf8')}${EOL}// Enables type recognition for direct \`.properties\` file imports.${EOL}import '${typeDeclarationFilePath}'${EOL}`
-  )
-}
-
-// Copy the .properties file type declaration (not a module, so TSC doesn't emit it).
-// Only needed in dist/esm — CJS gets it automatically when we copy ESM → CJS later.
-const declarationSource = './src/properties-file.d.ts'
-const declarationTarget = 'dist/esm/properties-file.d.ts'
-console.log(`   🧬 Copying ${declarationSource} to ${declarationTarget}`)
-writeFileSync(declarationTarget, readFileSync(declarationSource, 'utf8'))
-
-// Reference the declaration in the main index types.
-appendFileTypeDeclaration('dist/esm/index.d.ts', './properties-file.d.ts')
-
-// Reference the declaration in all bundler integration types.
-for (const bundlerFile of readdirSync('dist/esm/bundler')) {
-  if (bundlerFile.endsWith('d.ts')) {
-    appendFileTypeDeclaration(`./dist/esm/bundler/${bundlerFile}`, '../properties-file.d.ts')
-  }
-}
 
 /**
  * +-----------------------------------------------------------------+
@@ -222,6 +183,56 @@ writeFileSync('dist/cjs/package.json', '{ "type": "commonjs" }')
 
 /**
  * +------------------------------------------------------------------+
+ * |                    Add file type declarations                    |
+ * +------------------------------------------------------------------+
+ *
+ * The declaration of `*.properties` modules (not a module, so TSC doesn't emit it) declares
+ * those modules for the whole program that loads it. A program that loaded a copy of it per
+ * build (an ES module and a CommonJS module that both import the package, for instance) would
+ * declare `properties` twice and not compile without `skipLibCheck` (`TS2300`), so the package
+ * has one copy, in `dist/esm`, which the declarations of both builds import. That is why this
+ * step comes after the CJS build, which starts as a copy of the ESM one.
+ */
+
+console.log(`${EOL}🏃 Running build step: add file type declarations.${EOL}`)
+
+const declarationSource = './src/properties-file.d.ts'
+const declarationTarget = 'dist/esm/properties-file.d.ts'
+console.log(`   🧬 Copying ${declarationSource} to ${declarationTarget}`)
+writeFileSync(declarationTarget, readFileSync(declarationSource, 'utf8'))
+
+/**
+ * Append the import of the declaration of `.properties` modules to another type file.
+ *
+ * @param targetTypeFilePath - The `.d.ts` file the import statement is appended to.
+ */
+const appendFileTypeDeclaration = (targetTypeFilePath: string): void => {
+  const relativePath = path.posix.relative(
+    path.posix.dirname(targetTypeFilePath),
+    declarationTarget
+  )
+  const typeDeclarationFilePath = relativePath.startsWith('.') ? relativePath : `./${relativePath}`
+  console.log(
+    `   🔗 Adding file type declaration (${typeDeclarationFilePath}) to ${targetTypeFilePath}`
+  )
+  writeFileSync(
+    targetTypeFilePath,
+    `${readFileSync(targetTypeFilePath, 'utf8')}${EOL}// Enables type recognition for direct \`.properties\` file imports.${EOL}import '${typeDeclarationFilePath}'${EOL}`
+  )
+}
+
+// Reference the declaration in the main index types and all bundler integration types.
+const bundlerTypeFilePaths = readdirSync('dist/esm/bundler')
+  .filter((bundlerFile) => bundlerFile.endsWith('d.ts'))
+  .map((bundlerFile) => `bundler/${bundlerFile}`)
+for (const buildDirectoryPath of ['dist/esm', 'dist/cjs']) {
+  for (const typeFilePath of ['index.d.ts', ...bundlerTypeFilePaths]) {
+    appendFileTypeDeclaration(`${buildDirectoryPath}/${typeFilePath}`)
+  }
+}
+
+/**
+ * +------------------------------------------------------------------+
  * |             Verify ES5 output (es-x on the built files)          |
  * +------------------------------------------------------------------+
  *
@@ -271,6 +282,26 @@ for (const buildDirectoryPath of minifyBuildDirectoryPaths) {
 console.log(`${EOL}🏃 Running build step: generate legacy subpath resolution stubs.${EOL}`)
 
 generateSubpathStubs('package.json')
+
+/**
+ * +------------------------------------------------------------------+
+ * |         Type-check the declarations of the entry points          |
+ * +------------------------------------------------------------------+
+ *
+ * Two programs that import every entry point at once, without `skipLibCheck`: one resolved as
+ * TypeScript's `node10` resolution does (the root `types` field, and the stubs written above),
+ * and one in which an ES module and a CommonJS module both import them through the `exports`
+ * map, which loads the declarations of both builds. Then two programs per entry point that
+ * declares `.properties` modules (the main entry and the bundler integrations), which import
+ * that entry point only: one from an ES module, one from a CommonJS module. Each of these
+ * programs imports a `.properties` file — see `verify-entry-types.ts`.
+ */
+
+console.log(`${EOL}🏃 Running build step: type-check the declarations of the entry points.${EOL}`)
+
+verifyLegacyTypes('package.json')
+verifyMixedFormatTypes('package.json')
+verifyPropertiesDeclaration('package.json')
 
 /**
  * +------------------------------------------------------------------+

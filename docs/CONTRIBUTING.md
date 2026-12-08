@@ -93,6 +93,21 @@ inside `./dist/`; any other key or condition fails the build. A new subpath need
   `tests/functional/run-cjs.js`, whose entry points are hard-coded, so the Node.js 0.4 check
   loads it.
 
+Each build has its own declaration files, with one exception: the declaration of `*.properties`
+modules (`properties-file.d.ts`), which the main entry and the bundler files import, exists
+once, in `dist/esm`. It declares those modules for the whole program that loads it, so two
+copies in one program do not compile unless the project sets `skipLibCheck`
+(`Duplicate identifier 'properties'`), and some programs load the declarations of both builds:
+a `node16` project in which an ES module and a CommonJS module both import the package, for
+instance. The CommonJS declarations import the one of `dist/esm`, and `dist/cjs` has no file of
+that name. Once the stubs are written, the build type-checks programs that import a
+`.properties` file, without `skipLibCheck` (`src/build-scripts/verify-entry-types.ts`): one
+that imports every entry point under `node10` resolution, one in which an ES module and a
+CommonJS module both import every entry point under `node16` resolution, which loads the
+declarations of both builds, and two per entry point that declares those modules (the main entry
+and the bundler integrations), which import that entry point only, from an ES module, then from
+a CommonJS module.
+
 ### Parser design
 
 There are two parsing paths:
@@ -135,10 +150,11 @@ Every other command needs the dependencies installed, the release commands inclu
 it resolves the subpath entry points (`properties-file/editor`, …) through the generated stub
 `package.json` files described under [Dual output](#dual-output-esm--cjs), so a missing stub, or
 a stub whose `types` cannot be resolved, fails the check (a `types` pointing to another existing
-declaration file does not). Neither tool follows a stub's `main` or `module`; the
-generator itself fails the build if any stub's `main`, `module` or `types` does not point to an
-existing file, and the Node.js 0.4 check (`tests/node-compat/`) loads the non-bundler entry
-points through their stubs' `main`.
+declaration file does not, and `attw` checks one entry point at a time: the build's own type
+checks, described under Dual output, are what compiles them together). Neither tool follows a
+stub's `main` or `module`; the generator itself fails the build if any stub's `main`, `module`
+or `types` does not point to an existing file, and the Node.js 0.4 check (`tests/node-compat/`)
+loads the non-bundler entry points through their stubs' `main`.
 
 ## Releasing
 
@@ -520,7 +536,10 @@ Five things to know:
   `typescript-eslint` both need one: the hold ends when
   `npm view ts-jest peerDependencies.typescript` and
   `npm view typescript-eslint peerDependencies.typescript` print ranges that include the new
-  version.
+  version. The build's type checks of the entry points
+  (`src/build-scripts/verify-entry-types.ts`) use that API as well, one of them with a
+  resolution mode (`node10`) that TypeScript 6 deprecates and TypeScript 7 no longer has: they
+  have to work with the new version too, or be replaced, before the hold ends.
 - **`package-lock.json` is updated from the one that is committed.** It is never deleted and
   written again, and `npm update` is never run without the name of a package: both make npm
   write a new one, as `"lockfileVersion": 3` and with another `type-fest` (0.21.3) at the root
