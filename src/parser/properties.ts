@@ -85,14 +85,21 @@ export class Properties {
         // A plain assignment to `__proto__` goes through the setter inherited from
         // `Object.prototype`, which ignores a string: the key would be silently dropped.
         // Defining it creates a regular own property instead, as `JSON.parse` does on the
-        // same engines. On Node.js 0.4, where `__proto__` is built into every object, the key
-        // still does not appear in the result.
-        Object.defineProperty(result, node.key, {
+        // same engines. Up to Node.js 0.10 no object gives that value back: whatever is
+        // defined, reading the key gives the prototype of the object. The key is left out
+        // there, which the first definition, on an object that is thrown away, finds out.
+        const descriptor = {
           value: node.value,
           writable: true,
           enumerable: true,
           configurable: true,
-        })
+        }
+        if (
+          Object.defineProperty<KeyValuePairObject>({}, node.key, descriptor)[node.key] ===
+          node.value
+        ) {
+          Object.defineProperty(result, node.key, descriptor)
+        }
       } else {
         result[node.key] = node.value
       }

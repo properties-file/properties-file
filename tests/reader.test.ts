@@ -145,6 +145,29 @@ describe.each(readers)('%s', (_name, read) => {
     expect(Object.getOwnPropertyDescriptor(result, '__proto__')?.value).toBe('second')
   })
 
+  it('leaves a `__proto__` key out on an engine that cannot return its value', () => {
+    // What Node.js 0.4.1 to 0.10 do: a property defined under that name is listed among the
+    // keys of the object, but reading it gives the prototype of the object.
+    const defineProperty = Object.defineProperty.bind(Object)
+    const spy = jest
+      .spyOn(Object, 'defineProperty')
+      .mockImplementation((object, key, descriptor) =>
+        key === '__proto__'
+          ? defineProperty(object, key, {
+              get: () => Object.prototype,
+              enumerable: true,
+              configurable: true,
+            })
+          : defineProperty(object, key, descriptor)
+      )
+    const result = read('__proto__ = first\nother = second')
+    spy.mockRestore()
+
+    expect(Object.keys(result)).toStrictEqual(['other'])
+    expect(result.other).toBe('second')
+    expect(Object.getPrototypeOf(result)).toBe(Object.prototype)
+  })
+
   it('handles line continuations', () => {
     expect(read('hello = world\\\n  continued')).toStrictEqual({ hello: 'worldcontinued' })
   })

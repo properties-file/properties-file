@@ -33,10 +33,11 @@ cross-checked (`run-esm.mts` imports harness _types_ only — erased at compile 
 `run-cjs.js` is additionally dependency-free ES5 so it can run unmodified on Node.js 0.4.
 
 One result is not the same on every engine, so it is not a scenario: a key named `__proto__`.
-Current engines return it from `getProperties()` and `toObject()`; on Node.js 0.4.0, neither an
-assignment nor `Object.defineProperty` sets that key on an object, and both functions leave it out,
-without an error. `run-cjs.js` checks that after the scenarios, on whichever engine it runs,
-and prints which of the two applies.
+Node.js versions after 0.10 return it from `getProperties()` and `toObject()`. On Node.js 0.10
+and earlier, no object gives back a value defined under that name (reading it gives the
+prototype of the object), and both functions leave the key out, without an error. `run-cjs.js`
+checks that after the scenarios, on whichever engine it runs, and prints which of the two
+applies.
 
 Wiring:
 
