@@ -56,15 +56,11 @@ counts for what it changes there, and for nothing when it changes nothing there.
 use is the documented way to use the package: those entry points and the documented API,
 with its types. Code that names a file of the package by its path, or that compiled only
 because it silenced an error (`// @ts-ignore`, a cast to `any`), is not supported; neither
-is a value that both the published types and the new ones exclude (section 3). A change
-that breaks such use, and nothing else, calls for no level, no note and no red flag for it:
-do not look for such breaks, and leave out those that you or a reviewer come across. (Code
-of the repository that was written for unsupported use is another matter: report it, as the
-first red flag of section 4 says for values the types exclude.) When a change affects a use that is not documented, and that users can
-reasonably expect to work, that use is supported: count the change like any other, and
-report that the use is not documented as a red flag, with the reason it has to be supported.
-When you cannot tell whether a use is supported, do not decide alone: report it as a red
-flag, and the maintainer decides.
+is a value that both the published types and the new ones exclude (section 3). That a
+change breaks such use calls for no level, no note and no red flag: do not look for such
+breaks, and leave out those that you or a reviewer come across. When you think that a use
+outside the documentation has to be supported, or cannot tell whether one is, do not decide
+alone: report it as a red flag, with the reason, and the maintainer decides.
 
 A change to a public type gets the level of what it does to the code of users, which is not
 always plain: one more value in a type is a feature for those who pass that value, and
@@ -252,9 +248,8 @@ stand all the same.
   `npm run build`, tests included, on the Node.js versions that file lists. On Node.js 0.4.0,
   it replays the scenarios of `tests/functional/` with the CommonJS build, checks what a key
   named `__proto__` gives there, and loads by name the entry points that run outside a
-  bundler. It runs for every pull request and every push
-  to `main`, and again for the commit of the release when its tag is pushed, before anything
-  is published. What a change of this release depends on and the CI does not check is still
+  bundler. It runs for every pull request and every push to `main`, and again for the commit
+  of the release when its tag is pushed, before anything is published. What a change of this release depends on and the CI does not check is still
   something you could not verify: a fix for another version of Node.js or for a tool, or
   code that behaves differently on an old runtime and that nothing in `tests/functional/`
   exercises.
