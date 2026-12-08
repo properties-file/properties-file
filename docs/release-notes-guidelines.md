@@ -52,15 +52,17 @@ Check the published files, not the commit messages:
 lists in `exports`. Code that none of them exposes has no level of its own: a change to it
 counts for what it changes there, and for nothing when it changes nothing there.
 
-**Only supported use counts**, for the level, for the notes and for the red flags. Supported
-use is the documented way to use the package: those entry points and the documented API,
-with its types. Code that names a file of the package by its path, or that compiled only
-because it silenced an error (`// @ts-ignore`, a cast to `any`), is not supported; neither
-is a value that both the published types and the new ones exclude (section 3). That a
-change breaks such use calls for no level, no note and no red flag: do not look for such
-breaks, and leave out those that you or a reviewer come across. When you think that a use
-outside the documentation has to be supported, or cannot tell whether one is, do not decide
-alone: report it as a red flag, with the reason, and the maintainer decides.
+**Only supported use counts.** Supported use is the documented way to call the package:
+those entry points and the documented API, with its types. Code that names a file of the
+package by its path, or that compiled only because it silenced an error (`// @ts-ignore`,
+a cast to `any`), is not supported; neither is a value that both the published types and
+the new ones exclude (section 3). That a change breaks such use calls for no level, no note
+and no red flag: do not look for such breaks, and leave out those that you or a reviewer
+come across. This is about how the package is called, not about what it then does: a change
+to what a supported call does counts as the rest of this section says, documented or not.
+When you think that a way to call the package outside the documentation has to be
+supported, or cannot tell whether one is, do not decide alone: report it as a red flag,
+with the reason, and the maintainer decides.
 
 A change to a public type gets the level of what it does to the code of users, which is not
 always plain: one more value in a type is a feature for those who pass that value, and
@@ -249,10 +251,10 @@ stand all the same.
   it replays the scenarios of `tests/functional/` with the CommonJS build, checks what a key
   named `__proto__` gives there, and loads by name the entry points that run outside a
   bundler. It runs for every pull request and every push to `main`, and again for the commit
-  of the release when its tag is pushed, before anything is published. What a change of this release depends on and the CI does not check is still
-  something you could not verify: a fix for another version of Node.js or for a tool, or
-  code that behaves differently on an old runtime and that nothing in `tests/functional/`
-  exercises.
+  of the release when its tag is pushed, before anything is published. What a change of this
+  release depends on and the CI does not check is still something you could not verify: a
+  fix for another version of Node.js or for a tool, or code that behaves differently on an
+  old runtime and that nothing in `tests/functional/` exercises.
 
 The list is not complete: report whatever a maintainer would want to be told before their
 name goes on a release. When you find none, say so ("no red flag"): it is part of the
