@@ -416,7 +416,7 @@ console.log(
     '): a `__proto__` key is ' +
     (canOwnPrototypeAccessorKey
       ? 'returned by getProperties() and toObject()'
-      : 'left out by getProperties() and toObject() (this engine cannot store it in an object)')
+      : 'left out by getProperties() and toObject() (it cannot be set on an object on this engine)')
 )
 console.log(
   '[run-cjs] Node ' +

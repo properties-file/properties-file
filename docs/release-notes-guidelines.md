@@ -57,12 +57,14 @@ use is the documented way to use the package: those entry points, the documented
 its types, on the runtimes and with the tools the documentation names. Code that names a
 file of the package by its path, or that compiled only because it silenced an error
 (`// @ts-ignore`, a cast to `any`), is not supported; neither is a value that both the
-published types and the new ones exclude (section 3). What a change breaks for such use
-only calls for no level, no note and no red flag: do not look for it, and leave it out when
-you or a reviewer come across it. (Code of the repository that was written for such use is
-another matter: the first red flag of section 4.) A use that is not documented, and that
-users can reasonably expect to work, is supported: count it like any other, and report that
-it is not documented as a red flag, with the reason it has to be supported.
+published types and the new ones exclude (section 3). A change that breaks such use, and
+nothing else, calls for no level, no note and no red flag for it: do not look for such
+breaks, and leave out those that you or a reviewer come across. (Code of the repository
+written for values the types exclude is another matter: the first red flag of section 4.)
+A use that is not documented, and that users can reasonably expect to work, is supported:
+count it like any other, and report that it is not documented as a red flag, with the
+reason it has to be supported. When you cannot tell whether a use is supported, do not
+decide alone: report it as a red flag, and the maintainer decides.
 
 A change to a public type gets the level of what it does to the code of users, which is not
 always plain: one more value in a type is a feature for those who pass that value, and
@@ -210,8 +212,9 @@ merged. Some of what you find is not for the users of the package but for its ma
 **before** the release: a change that should be looked at again, or undone, instead of
 announced. Report each of these next to the notes, with its commit and its file when it has
 them. Do not leave one out because the notes read well without it, and never word a note so
-that one reads as an improvement. What a change breaks for unsupported use only (section 2) is
-not one of them: leave it out.
+that one reads as an improvement. That a change breaks unsupported use (section 2) is not one
+of them: leave it out. The red flags below do not depend on whose code a change breaks, and
+stand all the same.
 
 - **Code, tests, comments or documentation about values the new types exclude**: "untyped
   callers", a number where a boolean is declared, `null` where the type has none. The types
@@ -247,8 +250,9 @@ not one of them: leave it out.
   covers it, and whether it passed for the commit the release is made from (the tip of
   `main`), or that you could not see its result. The CI (`.github/workflows/test.yml`) runs
   `npm run build`, tests included, on the Node.js versions that file lists. On Node.js 0.4.0,
-  it replays the scenarios of `tests/functional/` with the CommonJS build, and loads by name
-  the entry points that run outside a bundler. It runs for every pull request and every push
+  it replays the scenarios of `tests/functional/` with the CommonJS build, checks what a key
+  named `__proto__` gives there, and loads by name the entry points that run outside a
+  bundler. It runs for every pull request and every push
   to `main`, and again for the commit of the release when its tag is pushed, before anything
   is published. What a change of this release depends on and the CI does not check is still
   something you could not verify: a fix for another version of Node.js or for a tool, or
