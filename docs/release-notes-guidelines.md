@@ -53,18 +53,18 @@ lists in `exports`. Code that none of them exposes has no level of its own: a ch
 counts for what it changes there, and for nothing when it changes nothing there.
 
 **Only supported use counts**, for the level, for the notes and for the red flags. Supported
-use is the documented way to use the package: those entry points, the documented API with
-its types, on the runtimes and with the tools the documentation names. Code that names a
-file of the package by its path, or that compiled only because it silenced an error
-(`// @ts-ignore`, a cast to `any`), is not supported; neither is a value that both the
-published types and the new ones exclude (section 3). A change that breaks such use, and
-nothing else, calls for no level, no note and no red flag for it: do not look for such
-breaks, and leave out those that you or a reviewer come across. (Code of the repository
-written for values the types exclude is another matter: the first red flag of section 4.)
-A use that is not documented, and that users can reasonably expect to work, is supported:
-count it like any other, and report that it is not documented as a red flag, with the
-reason it has to be supported. When you cannot tell whether a use is supported, do not
-decide alone: report it as a red flag, and the maintainer decides.
+use is the documented way to use the package: those entry points and the documented API,
+with its types. Code that names a file of the package by its path, or that compiled only
+because it silenced an error (`// @ts-ignore`, a cast to `any`), is not supported; neither
+is a value that both the published types and the new ones exclude (section 3). A change
+that breaks such use, and nothing else, calls for no level, no note and no red flag for it:
+do not look for such breaks, and leave out those that you or a reviewer come across. (Code
+of the repository written for values the types exclude is another matter: the first red
+flag of section 4.) When a change affects a use that is not documented, and that users can
+reasonably expect to work, that use is supported: count the change like any other, and
+report that the use is not documented as a red flag, with the reason it has to be supported.
+When you cannot tell whether a use is supported, do not decide alone: report it as a red
+flag, and the maintainer decides.
 
 A change to a public type gets the level of what it does to the code of users, which is not
 always plain: one more value in a type is a feature for those who pass that value, and
