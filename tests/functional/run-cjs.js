@@ -379,19 +379,8 @@ function findPrototypeAccessorKeyProblems(canOwnKey) {
 var canOwnPrototypeAccessorKey = !Object.prototype.hasOwnProperty.call({}, '__proto__')
 var prototypeAccessorKeyProblems = findPrototypeAccessorKeyProblems(canOwnPrototypeAccessorKey)
 for (var problemIndex = 0; problemIndex < prototypeAccessorKeyProblems.length; problemIndex++) {
-  failCount++
   console.log('FAIL [__proto__ key]: ' + prototypeAccessorKeyProblems[problemIndex])
 }
-console.log(
-  '[run-cjs] Node ' +
-    process.version +
-    ' (' +
-    modeLabel +
-    '): a `__proto__` key is ' +
-    (canOwnPrototypeAccessorKey
-      ? 'returned by getProperties() and toObject()'
-      : 'left out by getProperties() and toObject() (this engine cannot store it in an object)')
-)
 
 if (failCount > 0) {
   console.log(
@@ -408,6 +397,27 @@ if (failCount > 0) {
   process.exit(1)
 }
 
+if (prototypeAccessorKeyProblems.length > 0) {
+  console.log(
+    '\n[run-cjs] Node ' +
+      process.version +
+      ' (' +
+      modeLabel +
+      '): the check of the `__proto__` key — FAILED'
+  )
+  process.exit(1)
+}
+
+console.log(
+  '[run-cjs] Node ' +
+    process.version +
+    ' (' +
+    modeLabel +
+    '): a `__proto__` key is ' +
+    (canOwnPrototypeAccessorKey
+      ? 'returned by getProperties() and toObject()'
+      : 'left out by getProperties() and toObject() (this engine cannot store it in an object)')
+)
 console.log(
   '[run-cjs] Node ' +
     process.version +

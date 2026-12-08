@@ -33,9 +33,9 @@ cross-checked (`run-esm.mts` imports harness _types_ only — erased at compile 
 `run-cjs.js` is additionally dependency-free ES5 so it can run unmodified on Node.js 0.4.
 
 One result is not the same on every engine, so it is not a scenario: a key named `__proto__`.
-Current engines return it from `getProperties()` and `toObject()`; Node.js 0.4 cannot store
+Current engines return it from `getProperties()` and `toObject()`; Node.js 0.4.0 cannot store
 that key in an object, and the two leave it out there, without an error. `run-cjs.js` checks
-that after the scenarios, on whichever engine it runs, and prints which of the two it found.
+that after the scenarios, on whichever engine it runs, and prints which of the two applies.
 
 Wiring:
 

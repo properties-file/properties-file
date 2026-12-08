@@ -29,7 +29,7 @@ npm install properties-file
   - `escapeKey` and `escapeValue` convert any content to `.properties` compatible format.
   - Bundler integrations for Webpack, Rollup/Vite, esbuild, and Bun to import `.properties` files directly. See [BUNDLER.md](./docs/BUNDLER.md).
 - **Tiny with 0 dependencies** — `getProperties` is only 954 B min+gzip.
-- **Runs everywhere** — compiled to ES5, works in any browser and on Node.js all the way back to v0.4.0 (2011, the first stable release with ES5 support). [Verified via Docker](./tests/node-compat/). One limit on Node.js 0.4: its engine cannot store a key named `__proto__` in an object, so `getProperties()` and `toObject()` leave that key out there (the rest of the API handles it like any other key).
+- **Runs everywhere** — compiled to ES5, works in any browser and on Node.js all the way back to v0.4.0 (2011, the first stable release with ES5 support). [Verified via Docker](./tests/node-compat/). One limit, seen on Node.js 0.4.0: that engine cannot store a key named `__proto__` in an object, so `getProperties()` and `toObject()` leave the key out there (the rest of the API handles it like any other key).
 - **100% test coverage** based on the output from a Java implementation.
 - Active maintenance (many popular `.properties` packages have been inactive for years). See our [detailed comparison](./docs/COMPARISON.md) with other packages.
 
