@@ -66,7 +66,7 @@ const skipWhitespace = (string: string, pos: number, limit: number): number => {
  *
  * @returns A key/value object representing the content of a `.properties` file.
  *
- * @throws If the content has a key named `__proto__` and the engine cannot return it in an
+ * @throws Error if the content has a key named `__proto__` and the engine cannot return it in an
  * object (as on Node.js 0.10 and earlier).
  */
 export const getProperties = (content: string | Buffer): KeyValuePairObject => {

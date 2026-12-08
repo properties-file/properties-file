@@ -12,7 +12,7 @@
  * @param object - The object to set the key on.
  * @param value - What the file gives for that key.
  *
- * @throws If the engine does not give the value back when the key is read.
+ * @throws Error if the engine does not give the value back when the key is read.
  */
 export const setPrototypeAccessorKey = (object: Record<string, string>, value: string): void => {
   const key = '__proto__'
