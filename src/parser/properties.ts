@@ -77,7 +77,7 @@ export class Properties {
    * @returns A plain object where each key maps to its last-occurring value.
    *
    * @throws If the file has a key named `__proto__` and the engine cannot return it in an
-   * object (Node.js 0.10 and earlier).
+   * object (as on Node.js 0.10 and earlier).
    */
   toObject(): KeyValuePairObject {
     const result: KeyValuePairObject = {}
