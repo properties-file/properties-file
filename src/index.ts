@@ -1,7 +1,6 @@
 import {
   CH_BACKSLASH,
   CH_BANG,
-  CH_BOM,
   CH_COLON,
   CH_EQUALS,
   CH_FF,
@@ -9,7 +8,6 @@ import {
   CH_SPACE,
   CH_TAB,
 } from './characters'
-import { setPrototypeAccessorKey } from './prototype-accessor-key'
 import { unescapeContent } from './unescape'
 
 // ---------------------------------------------------------------------------
@@ -45,6 +43,26 @@ const skipWhitespace = (string: string, pos: number, limit: number): number => {
   return pos
 }
 
+/**
+ * Tell whether a line ends with a line continuation: an odd number of backslashes, of which the
+ * last one is the continuation.
+ *
+ * @param line - The line to check.
+ *
+ * @returns `true` when the next line continues this one.
+ */
+const hasContinuation = (line: string): boolean => {
+  let isContinuation = false
+  for (
+    let position = line.length - 1;
+    position >= 0 && line.charCodeAt(position) === CH_BACKSLASH;
+    position--
+  ) {
+    isContinuation = !isContinuation
+  }
+  return isContinuation
+}
+
 // ---------------------------------------------------------------------------
 // Main parser
 // ---------------------------------------------------------------------------
@@ -73,9 +91,11 @@ export const getProperties = (content: string | Buffer): KeyValuePairObject => {
   const source = typeof content === 'string' ? content : content.toString()
   const result: KeyValuePairObject = {}
 
-  // Strip BOM and split into physical lines using V8's optimized native split. No length check
-  // is needed before reading the first character: on an empty string it reads as `NaN`.
-  const lines = (source.charCodeAt(0) === CH_BOM ? source.slice(1) : source).split(/\r\n|\r|\n/)
+  // Split into physical lines using V8's optimized native split. A BOM is split off like a line
+  // ending: `^` only matches where the content starts, so a BOM leaves an empty first line,
+  // which is skipped like any other blank line.
+  // eslint-disable-next-line unicorn/prefer-unicode-code-point-escapes -- `\u{...}` in a regex requires the ES2015 `u` flag, which would survive into the ES5 output
+  const lines = source.split(/^\uFEFF|\r\n|\r|\n/)
   const lineCount = lines.length
 
   for (let lineIndex = 0; lineIndex < lineCount; lineIndex++) {
@@ -99,41 +119,28 @@ export const getProperties = (content: string | Buffer): KeyValuePairObject => {
 
     // ---- Property line ----
 
-    // Count trailing backslashes to detect continuation.
-    let trailingBs = 0
-    for (let pos = lineLength - 1; pos >= 0 && line.charCodeAt(pos) === CH_BACKSLASH; pos--) {
-      trailingBs++
-    }
-    let isContinuation = trailingBs % 2 === 1
+    // Most lines do not end with a backslash: reading the last character first spares them a
+    // function call, which costs the most before the engine has optimized this function.
+    let isContinuation = line.charCodeAt(lineLength - 1) === CH_BACKSLASH && hasContinuation(line)
 
     // Build the logical line, starting from the content after leading whitespace.
     let logicalLine = firstNonWs > 0 ? line.slice(firstNonWs) : line
 
     if (isContinuation) {
-      // Multi-line: collect continuation segments, each without its trailing backslash.
+      // Multi-line: collect continuation segments, each without its leading whitespace and
+      // without the backslash that continues it.
       const segments: string[] = [logicalLine.slice(0, -1)]
 
       while (isContinuation && lineIndex + 1 < lineCount) {
         lineIndex++
         const nextLine = lines[lineIndex]
         const nextLength = nextLine.length
-
-        // Skip leading whitespace on continuation line.
-        const start = skipWhitespace(nextLine, 0, nextLength)
-
-        // Check continuation on this line.
-        trailingBs = 0
-        for (
-          let pos = nextLength - 1;
-          pos >= start && nextLine.charCodeAt(pos) === CH_BACKSLASH;
-          pos--
-        ) {
-          trailingBs++
-        }
-        isContinuation = trailingBs % 2 === 1
-
+        isContinuation = hasContinuation(nextLine)
         segments.push(
-          isContinuation ? nextLine.slice(start, nextLength - 1) : nextLine.slice(start)
+          nextLine.slice(
+            skipWhitespace(nextLine, 0, nextLength),
+            isContinuation ? nextLength - 1 : nextLength
+          )
         )
       }
 
@@ -175,7 +182,24 @@ export const getProperties = (content: string | Buffer): KeyValuePairObject => {
     const key = hasBackslash ? unescapeContent(escapedKey) : escapedKey
     const value = hasBackslash ? unescapeContent(escapedValue) : escapedValue
     if (key === '__proto__') {
-      setPrototypeAccessorKey(result, value)
+      // A plain assignment to `__proto__` goes through the setter inherited from
+      // `Object.prototype`, which ignores a string: the key would be silently dropped.
+      // Defining it creates a regular own property instead, as `JSON.parse` does on current
+      // engines.
+      Object.defineProperty(result, key, {
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      })
+      // Node.js 0.10 and earlier cannot return such a key: whatever is defined under that name,
+      // reading it gives the prototype of the object. Returning an object without the key, or
+      // with a prototype in place of its value, would hide that.
+      if (result[key] !== value) {
+        throw new Error(
+          "a key named '__proto__' requires Node.js 0.12 or later (or rename the key)"
+        )
+      }
     } else {
       result[key] = value
     }

@@ -92,6 +92,13 @@ describe.each(readers)('%s', (_name, read) => {
     expect(read('\u{FEFF}hello = world')).toStrictEqual({ hello: 'world' })
   })
 
+  it('only skips a BOM where the content starts', () => {
+    expect(read('\u{FEFF}\u{FEFF}first = 1\n\u{FEFF}second = 2')).toStrictEqual({
+      '\u{FEFF}first': '1',
+      '\u{FEFF}second': '2',
+    })
+  })
+
   it('handles comment lines with # and !', () => {
     expect(read('# comment\n! another\nhello = world')).toStrictEqual({ hello: 'world' })
   })

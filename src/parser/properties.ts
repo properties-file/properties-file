@@ -1,5 +1,3 @@
-import { setPrototypeAccessorKey } from '../prototype-accessor-key'
-
 import { formatNormalized as formatNormalizedImpl } from './normalize'
 import { parseDocument } from './parse'
 
@@ -87,7 +85,24 @@ export class Properties {
       }
 
       if (node.key === '__proto__') {
-        setPrototypeAccessorKey(result, node.value)
+        // A plain assignment to `__proto__` goes through the setter inherited from
+        // `Object.prototype`, which ignores a string: the key would be silently dropped.
+        // Defining it creates a regular own property instead, as `JSON.parse` does on current
+        // engines.
+        Object.defineProperty(result, node.key, {
+          value: node.value,
+          writable: true,
+          enumerable: true,
+          configurable: true,
+        })
+        // Node.js 0.10 and earlier cannot return such a key: whatever is defined under that name,
+        // reading it gives the prototype of the object. Returning an object without the key, or
+        // with a prototype in place of its value, would hide that.
+        if (result[node.key] !== node.value) {
+          throw new Error(
+            "a key named '__proto__' requires Node.js 0.12 or later (or rename the key)"
+          )
+        }
       } else {
         result[node.key] = node.value
       }
