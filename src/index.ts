@@ -8,6 +8,7 @@ import {
   CH_SPACE,
   CH_TAB,
 } from './characters'
+import { setPrototypeAccessorKey } from './prototype-accessor-key'
 import { unescapeContent } from './unescape'
 
 // ---------------------------------------------------------------------------
@@ -182,24 +183,7 @@ export const getProperties = (content: string | Buffer): KeyValuePairObject => {
     const key = hasBackslash ? unescapeContent(escapedKey) : escapedKey
     const value = hasBackslash ? unescapeContent(escapedValue) : escapedValue
     if (key === '__proto__') {
-      // A plain assignment to `__proto__` goes through the setter inherited from
-      // `Object.prototype`, which ignores a string: the key would be silently dropped.
-      // Defining it creates a regular own property instead, as `JSON.parse` does on current
-      // engines.
-      Object.defineProperty(result, key, {
-        value,
-        writable: true,
-        enumerable: true,
-        configurable: true,
-      })
-      // Node.js 0.10 and earlier cannot return such a key: whatever is defined under that name,
-      // reading it gives the prototype of the object. Returning an object without the key, or
-      // with a prototype in place of its value, would hide that.
-      if (result[key] !== value) {
-        throw new Error(
-          "a key named '__proto__' requires Node.js 0.12 or later (or rename the key)"
-        )
-      }
+      setPrototypeAccessorKey(result, key, value)
     } else {
       result[key] = value
     }

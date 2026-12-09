@@ -114,8 +114,9 @@ There are two parsing paths:
 
 - **`getProperties()`** — a fast, functional single-pass parser (`src/index.ts`) that returns a
   plain key-value object. This is the most common use case and is optimized for throughput. It
-  only imports the shared character constants (`src/characters.ts`) and `unescapeContent`
-  (`src/unescape/`), and is bundled into a single self-contained file.
+  only imports the shared character constants (`src/characters.ts`), `unescapeContent`
+  (`src/unescape/`) and the function that sets a key named `__proto__`
+  (`src/prototype-accessor-key.ts`), and is bundled into a single self-contained file.
 - **`Properties` class** — a lossless object-oriented parser (`src/parser/`) that preserves
   every element (properties, comments, blank lines) as typed nodes. Supports normalization
   via `format()` options. Extended by `PropertiesEditor` (`src/editor/`) for editing operations.

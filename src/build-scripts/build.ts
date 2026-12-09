@@ -65,8 +65,8 @@ const getFilePaths = (directoryPath: string, filePattern: RegExp): string[] =>
  * +-----------------------------------------------------------------+
  *
  * The main entry (src/index.ts, downleveled to .transformed-src/index.ts by
- * src/build-scripts/downlevel/transform.ts) imports unescapeContent and character
- * constants from shared modules. This step uses esbuild to bundle it
+ * src/build-scripts/downlevel/transform.ts) imports unescapeContent, character constants
+ * and the function that sets a `__proto__` key from shared modules. This step uses esbuild to bundle it
  * from TypeScript source into a single self-contained file with
  * optimal minification. The existing SWC + terser pipeline then
  * processes this output for ES5 downleveling and final minification,
