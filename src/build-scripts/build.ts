@@ -147,8 +147,13 @@ for (const filePath of getFilePaths('dist/esm', REGEX_JS_FILES)) {
        * SWC emits an unguarded `Symbol.iterator` call that throws on pre-ES2015 runtimes
        * (caught by the Node.js 0.4 functional replay test). Safe because shipped code only
        * iterates arrays — enforced by the local `array-iteration-only` ESLint rule.
+       *
+       * Join template literals with `+` instead of `.concat()`, which is smaller. The two can
+       * only differ for an object (`+` asks it for `valueOf` first, `.concat()` for `toString`),
+       * and shipped code only puts values typed as strings, numbers or booleans in a template
+       * literal — enforced by the `@typescript-eslint/restrict-template-expressions` ESLint rule.
        */
-      assumptions: { iterableIsArray: true },
+      assumptions: { iterableIsArray: true, ignoreToPrimitiveHint: true },
     },
     module: { type: 'es6' },
   })

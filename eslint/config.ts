@@ -369,9 +369,25 @@ export default defineConfig(
       // Ban `as X` and `<X>foo` casts entirely.
       // @see https://typescript-eslint.io/rules/consistent-type-assertions/
       '@typescript-eslint/consistent-type-assertions': ['error', { assertionStyle: 'never' }],
-      // Allow numbers in template literals (predictable coercion); still catches objects/null/undefined.
+      // Only values typed as strings, numbers or booleans in template literals (predictable
+      // coercion); catches objects, `null` and `undefined`. The build relies on it: it joins
+      // template literals with `+` (SWC's `ignoreToPrimitiveHint` assumption, see
+      // src/build-scripts/build.ts), which can give another string than a template literal for an
+      // object.
       // @see https://typescript-eslint.io/rules/restrict-template-expressions/
-      '@typescript-eslint/restrict-template-expressions': ['error', { allowNumber: true }],
+      '@typescript-eslint/restrict-template-expressions': [
+        'error',
+        {
+          allowNumber: true,
+          allowBoolean: true,
+          // The rule allows these, and `Error`, `URL` and `URLSearchParams` objects, unless told
+          // otherwise.
+          allow: [],
+          allowAny: false,
+          allowNullish: false,
+          allowRegExp: false,
+        },
+      ],
       // No implicit truthiness on strings, numbers or optional booleans. An empty string is a
       // valid `.properties` key and value and `0` is a valid index, so `if (key)` style checks
       // are a correctness hazard in this codebase, not a style preference. Optional booleans

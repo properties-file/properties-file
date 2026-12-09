@@ -9,8 +9,12 @@ idiomatic; compatibility is produced mechanically at build time.
 Backward compatibility is handled by three cooperating mechanisms, each owning one layer:
 
 1. **Syntax** — TypeScript (and esbuild/SWC) transpile modern syntax (arrow functions, classes,
-   template literals, destructuring) to ES5 mechanically; nothing needs to be restricted at
-   source level.
+   template literals, destructuring) to ES5 mechanically. One choice is made for size, and it
+   is the only syntax choice that asks something of the source: template literals are joined
+   with `+` rather than `.concat()` (SWC's `ignoreToPrimitiveHint` assumption), which gives the
+   same string as long as no object is put in a template literal — the
+   `@typescript-eslint/restrict-template-expressions` ESLint rule only accepts values typed as
+   strings, numbers or booleans there.
 2. **Iteration** — SWC's `iterableIsArray` assumption lowers `for...of` and spread to plain
    index-based code with no `Symbol.iterator` dependency (see the SWC step in
    `src/build-scripts/build.ts`). Safe because the local `local/array-iteration-only` ESLint rule
