@@ -1722,7 +1722,7 @@ describe('release', () => {
         [
           '✅ v1.2.4 is pushed. It is not on npm yet. What happens next:',
           `   1. The release workflow tests the version, builds it and stages it on npm: ${REPOSITORY_URL}/actions/workflows/release.yml`,
-          '   2. A maintainer approves the staged version with two-factor authentication: on npmjs.com (the Staged Packages tab), or with `npm stage approve <stage-id>`. The summary of the workflow run gives the id, and the shasum to check first. Tell them when the version is waiting.',
+          '   2. A maintainer approves the staged version with two-factor authentication: on npmjs.com (Staged Packages, in the menu of their profile), or with `npm stage approve <stage-id>`. The summary of the workflow run gives the id, and the shasum to check first. Tell them when the version is waiting.',
           '   3. scratch@1.2.4 is then public: `npm view scratch@1.2.4 version` prints the version once it is.',
         ].join('\n')
       )
@@ -1797,7 +1797,7 @@ describe('release', () => {
       [
         '✅ Dry run of v1.2.4 complete, nothing was changed.',
         '   Not checked by a dry run: that `npm run build` passes without changing a file, and that the package differs from the published one. The release checks both before it changes anything.',
-        '   Next: check the notes above against docs/release-notes-guidelines.md (`npm run release -- brief` prints it with what changed), then show a maintainer the version and what makes it that level, the notes and the red flags the guidelines ask for, and wait for their go-ahead.',
+        '   Next: check the notes above against docs/release-notes-guidelines.md (`npm run release -- brief` prints it with what changed), then show a maintainer the version and what makes it that level, the notes and the report the guidelines ask for (release blockers first), and wait for their go-ahead.',
         '   To release: the same command with --confirm after the version. The maintainer will then have to approve the version on npm.',
       ].join('\n')
     )

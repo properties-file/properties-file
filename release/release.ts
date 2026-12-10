@@ -634,8 +634,8 @@ export const release = (options: ReleaseOptions): string => {
             'it changes anything.',
           `   Next: check the notes above against ${GUIDELINES_PATH} ` +
             `(\`npm run release -- ${BRIEF_COMMAND}\` prints it with what changed), then show a ` +
-            'maintainer the version and what makes it that level, the notes and the red flags ' +
-            'the guidelines ask for, and wait for their go-ahead.',
+            'maintainer the version and what makes it that level, the notes and the report ' +
+            'the guidelines ask for (release blockers first), and wait for their go-ahead.',
           `   To release: the same command with ${CONFIRM_OPTION} after the version. The ` +
             'maintainer will then have to approve the version on npm.',
         ].join('\n')
@@ -644,9 +644,9 @@ export const release = (options: ReleaseOptions): string => {
           `   1. The release workflow tests the version, builds it and stages it on npm: ` +
             `${repositoryUrl}/actions/workflows/release.yml`,
           '   2. A maintainer approves the staged version with two-factor authentication: on ' +
-            'npmjs.com (the Staged Packages tab), or with `npm stage approve <stage-id>`. ' +
-            'The summary of the workflow run gives the id, and the shasum to check first. ' +
-            'Tell them when the version is waiting.',
+            'npmjs.com (Staged Packages, in the menu of their profile), or with ' +
+            '`npm stage approve <stage-id>`. The summary of the workflow run gives the id, ' +
+            'and the shasum to check first. Tell them when the version is waiting.',
           `   3. ${manifest.name}@${version} is then public: ` +
             `\`npm view ${manifest.name}@${version} version\` prints the version once it is.`,
         ].join('\n')

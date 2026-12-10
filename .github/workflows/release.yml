@@ -192,7 +192,7 @@ jobs:
             echo
             echo "A maintainer of the package has to approve it with two-factor authentication, either:"
             echo
-            echo "- on npmjs.com, in the **Staged Packages** tab (the staged files can be inspected there), or"
+            echo "- on npmjs.com, under **Staged Packages** in the menu of your profile (the staged files can be inspected there), or"
             echo "- with \`npm stage approve ${stage_id:-<stage-id>}\` (\`npm stage list $NAME\` lists what is staged)."
             echo
             echo "**Before approving, check that the staged version is the one this run built:** its shasum must be \`$shasum\` (npm shows it next to the staged version, and so does \`npm stage view ${stage_id:-<stage-id>}\`)."
