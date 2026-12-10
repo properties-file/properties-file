@@ -370,18 +370,15 @@ export default defineConfig(
       // @see https://typescript-eslint.io/rules/consistent-type-assertions/
       '@typescript-eslint/consistent-type-assertions': ['error', { assertionStyle: 'never' }],
       // Only values typed as strings, numbers or booleans in template literals (predictable
-      // coercion); catches objects, `null` and `undefined`. The build relies on it: it joins
-      // template literals with `+` (SWC's `ignoreToPrimitiveHint` assumption, see
-      // src/build-scripts/build.ts), which can give another string than a template literal for an
-      // object.
+      // coercion); catches objects, `null` and `undefined`.
       // @see https://typescript-eslint.io/rules/restrict-template-expressions/
       '@typescript-eslint/restrict-template-expressions': [
         'error',
         {
           allowNumber: true,
           allowBoolean: true,
-          // The rule allows these, and `Error`, `URL` and `URLSearchParams` objects, unless told
-          // otherwise.
+          // Unless told otherwise, the rule allows what the four options below turn off; `allow`
+          // is its list of accepted object types (`Error`, `URL` and `URLSearchParams`).
           allow: [],
           allowAny: false,
           allowNullish: false,
