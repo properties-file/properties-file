@@ -39,8 +39,8 @@ must be justified.
 ### 100% test coverage
 
 Every code path in shipped source must be exercised by tests. Test output must be validated
-against the Java reference implementation to ensure specification compliance. Coverage regression
-is a release blocker — `npm test` enforces this via Jest's coverage thresholds.
+against the Java reference implementation to ensure specification compliance. A coverage regression
+fails the build — `npm test` enforces this via Jest's coverage thresholds.
 
 ### Performance accountability
 
@@ -165,9 +165,11 @@ making and what its notes say. The whole process can be run by an AI agent; two 
 a maintainer: agreeing to the version and the notes, and approving the version on npm. (The
 maintainer is also asked first when the version they asked for is not the one the changes
 call for, or skips numbers.) Whoever prepares the release shows the maintainer the version
-and what makes it that level, and the notes together with the **red flags** the guidelines
-list: what they found that should be looked at again before it is released, or "no red
-flag". A maintainer who is shown notes without them asks for them before agreeing.
+and what makes it that level, and the notes together with the report the guidelines ask
+for: the **release blockers**, which are what they found that should be looked at again
+before it is released and what the maintainer has to decide (or "no release blocker"), then
+what is only worth knowing. A maintainer who is shown notes without it asks for it before
+agreeing.
 
 ```bash
 # 1. What changed since the last release, and the guidelines.
@@ -344,11 +346,12 @@ run says that it is waiting, gives its stage id and the shasum of the archive th
 maintainer of the package:
 
 1. **Checks that what is staged is what the run built**: the shasum npm shows for the staged
-   version, on npmjs.com (the **Staged Packages** tab) or with `npm stage view <stage-id>`,
-   must be the one in the summary of the Release run of the tag `v<version>`, whose Publish
-   job succeeded. npm also says who staged the version, which should be the trusted
-   publisher and not a person. Staging takes no two-factor authentication, so this check is
-   what ties the approval to the release that was reviewed.
+   version, on npmjs.com (**Staged Packages**, in the menu of their profile:
+   `https://www.npmjs.com/settings/<user>/staged-packages`) or with
+   `npm stage view <stage-id>`, must be the one in the summary of the Release run of the tag
+   `v<version>`, whose Publish job succeeded. npm also says who staged the version, which
+   should be the trusted publisher and not a person. Staging takes no two-factor
+   authentication, so this check is what ties the approval to the release that was reviewed.
 2. **Approves it** with two-factor authentication, on npmjs.com or with
    `npm stage approve <stage-id>`.
 

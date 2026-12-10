@@ -57,12 +57,13 @@ those entry points and the documented API, with its types. Code that names a fil
 package by its path, or that compiled only because it silenced an error (`// @ts-ignore`,
 a cast to `any`), is not supported; neither is a value that both the published types and
 the new ones exclude (section 3). That a change breaks such use calls for no level, no note
-and no red flag: do not look for such breaks, and leave out those that you or a reviewer
-come across. This is about how the package is called, not about what it then does: a change
-to what a supported call does counts as the rest of this section says, documented or not.
+and nothing in the report: do not look for such breaks, and leave out those that you or a
+reviewer come across. This is about how the package is called, not about what it then does:
+a change to what a supported call does counts as the rest of this section says, documented
+or not.
 When you think that a way to call the package outside the documentation has to be
-supported, or cannot tell whether one is, do not decide alone: report it as a red flag,
-with the reason, and the maintainer decides.
+supported, or cannot tell whether one is, do not decide alone: report it as a release blocker
+(section 4), with the reason, and the maintainer decides.
 
 A change to a public type gets the level of what it does to the code of users, which is not
 always plain: one more value in a type is a feature for those who pass that value, and
@@ -92,7 +93,7 @@ version (`5.1.0`) counts as asking for the level of the first number it changes.
 not the next version of that level (`5.0.8`, `5.1.0` or `6.0.0` after `5.0.7`), stop in the
 same way, even when the level is right: say which versions it skips, and wait for the
 version they choose. The command accepts a version that skips numbers, so one that the
-maintainer keeps is a red flag too (section 4).
+maintainer keeps is reported (section 4).
 
 - A level lower than the changes call for cannot be kept, and neither can a major version
   when nothing breaks. The release command refuses the notes of such a release: a
@@ -100,7 +101,7 @@ maintainer keeps is a red flag too (section 4).
   section, a `### Features` section in a patch. Never get past it by putting a change under
   a heading that is not its own, or by leaving it out: say that the level cannot be kept.
 - A minor version for changes that call for a patch can be kept: the command accepts it, and
-  you report it as a red flag (section 4).
+  you report it (section 4).
 
 The command cannot see a change that the notes put under the wrong heading (a breaking
 change or a feature described as a fix): that is yours to catch.
@@ -119,10 +120,10 @@ description of its GitHub release.
   commit that changes nothing for users is no item.
 - **Judge each change by what is left of it at the end.** What counts is what differs between
   the last release and the one being prepared: in the files of the package for the notes;
-  for the red flags, in the package and in the rest of the repository (source, tests,
+  for the report (section 4), in the package and in the rest of the repository (source, tests,
   comments). Read the commits to find these differences and to say where each one comes
   from. A change that a later commit undid entirely before the release is nothing: no item,
-  and no red flag. If anything is left of it, that is a difference like any other.
+  and nothing to report. If anything is left of it, that is a difference like any other.
 - **Be specific.** Name the function or option in backticks, give the input that failed and
   what happens now, and give numbers with their unit for size and speed. `npm run size`
   measures the sizes against the published version. A size is worth an item when it is the
@@ -131,9 +132,9 @@ description of its GitHub release.
 - **A change that only a value outside the TypeScript types can reach gets no item**, when
   both the published types and the new ones exclude that value. The types are the contract
   of the package: what happens for a value they exclude was never promised, and can change in
-  any release. That it changed is no red flag either. What is one is code, a test, a comment
-  or documentation written for such values, whether or not it changes what happens (the first
-  of section 4).
+  any release. That it changed is nothing to report either. What must be reported is code, a
+  test, a comment or documentation written for such values, whether or not it changes what
+  happens (the first release blocker of section 4).
   A value that only one of the two accepts is not such a value: what changes for it is a
   change like any other, with the level section 2 gives it.
 - **Leave out** commit hashes, pull request numbers, internal names, and anything about
@@ -203,16 +204,26 @@ they are not models. For the form only, here is an entry adapted from an earlier
 - Smaller bundles: `Properties` 3.1 kB → 2.9 kB, `PropertiesEditor` 5.1 kB → 4.8 kB (min+gzip).
 ```
 
-## 4. Report the red flags
+## 4. Report to the maintainer
 
 Preparing a release means reading what changed more closely than anyone has since it was
 merged. Some of what you find is not for the users of the package but for its maintainer,
-**before** the release: a change that should be looked at again, or undone, instead of
-announced. Report each of these next to the notes, with its commit and its file when it has
-them. Do not leave one out because the notes read well without it, and never word a note so
-that one reads as an improvement. That a change breaks unsupported use (section 2) is not one
-of them: leave it out. The red flags below do not depend on whose code a change breaks, and
-stand all the same.
+**before** the release. Report it next to the notes, in two parts, each item with its commit
+and its file when it has them:
+
+- **Release blockers**: a change that should be looked at again, or undone, instead of
+  announced, and anything the maintainer has to decide. The release waits for their answer to
+  each one. When you find none, say so ("no release blocker"): it is part of the report.
+- **Worth knowing**: what changes nothing in the release as it is prepared, but that the
+  maintainer should hear before the release, not after. Keep each one short.
+
+Do not leave an item out because the notes read well without it, and never word a note so
+that an item of the report reads as an improvement. Do not present as a release blocker what is
+only worth knowing either: a report in which everything looks alarming hides the item that
+is. That a change breaks unsupported use (section 2) is neither of them: leave it out. The
+items below do not depend on whose code a change breaks, and stand all the same.
+
+Release blockers:
 
 - **Code, tests, comments or documentation about values the new types exclude**: "untyped
   callers", a number where a boolean is declared, `null` where the type has none. The types
@@ -223,8 +234,8 @@ stand all the same.
   the new types. A commit that is not meant to change anything for them is not one of these: it
   corrects a comment, the documentation, a test, the tooling or the CI, and changes nothing of
   what the package does. Neither is a fix you could not check, because it is for a runtime or
-  a tool you could not run: that one is something you could not verify (the last item of this
-  list).
+  a tool you could not run: that one is something you could not verify (the last item of
+  what is worth knowing).
 - **A change users can see that no test covers**: for a value the new types accept, the two
   versions differ, and the tests pass with either.
 - **Documented behaviour that changed** in what the commits present as a fix or a
@@ -233,32 +244,46 @@ stand all the same.
   notice (a new export, a new method, a new optional property): give the type before and
   after, the level section 2 gives the change, and the code of users that stops compiling
   if you found any. The maintainer has the last word on that level.
-- **A file of the package that was added, removed or changed with no commit that says why**,
-  and any change to what `package.json` gives those who install the package, such as its
-  `dependencies`, `peerDependencies` and `optionalDependencies`, `exports` and the other
-  entry points, `type`, `sideEffects`, `bin`, `engines`, `files`, or a script that runs on
-  install. `devDependencies` and `overrides` are not among them: a package manager reads
-  those from the project it runs in, not from a package it installs from the registry.
+- **A file of the package that was added, removed or changed with no commit that says why.**
+- **A change to what `package.json` gives those who install the package**, when no commit
+  says why, when it adds a dependency or a script that runs on install, or when it breaks
+  the projects of users (an entry point that is gone, a runtime that is no longer supported)
+  unless both the version and the notes say so. What it gives them is its `dependencies`,
+  `peerDependencies` and `optionalDependencies`, `exports` and the other entry points,
+  `type`, `sideEffects`, `bin`, `engines`, `files`, and a script that runs on install.
+  `devDependencies` and `overrides` are not among them: a package manager reads those from
+  the project it runs in, not from a package it installs from the registry.
 - **A size that grew by more than a few percent** with no feature or fix to account for it.
-- **A commit message the code contradicts.**
+- **A commit message the code contradicts**, when the code may be what is wrong, or when you
+  cannot tell which of the two is.
+- **A way to call the package that you cannot tell is supported**, or that you think has to
+  be (section 2).
+- **A CI that failed** for the commit the release is made from (the tip of `main`).
+
+Worth knowing:
+
+- **A change to what `package.json` gives those who install the package** that is not a
+  release blocker (above).
+- **A commit message the code contradicts**, when the message is what is wrong.
 - **A version higher than the changes call for**: a minor version that the maintainer kept
   for changes that call for a patch, or a version that skips numbers (section 2).
 - **Anything you could not verify**, said as such: a runtime you could not run, a statement
   you took from a commit message. What the CI checks is not one of these: say that the CI
-  covers it, and whether it passed for the commit the release is made from (the tip of
-  `main`), or that you could not see its result. The CI (`.github/workflows/test.yml`) runs
-  `npm run build`, tests included, on the Node.js versions that file lists. On Node.js 0.4.0,
-  it replays the scenarios of `tests/functional/` with the CommonJS build, checks what a key
-  named `__proto__` gives there, and loads by name the entry points that run outside a
-  bundler. It runs for every pull request and every push to `main`, and again for the commit
+  covers it and that it passed for the commit the release is made from (the tip of `main`),
+  or that you could not see its result. Wait for a CI that has not finished; one that failed
+  is a release blocker (above). The CI (`.github/workflows/test.yml`) runs `npm run build`,
+  tests included, on the Node.js versions that file lists. On Node.js 0.4.0, it replays the
+  scenarios of `tests/functional/` with the CommonJS build, checks what a key named
+  `__proto__` gives there, and loads by name the entry points that run outside a bundler. It
+  runs for every pull request and every push to `main`, and again for the commit
   of the release when its tag is pushed, before anything is published. What a change of this
   release depends on and the CI does not check is still something you could not verify: a
   fix for another version of Node.js or for a tool, or code that behaves differently on an
   old runtime and that nothing in `tests/functional/` exercises.
 
-The list is not complete: report whatever a maintainer would want to be told before their
-name goes on a release. When you find none, say so ("no red flag"): it is part of the
-report.
+Neither list is complete: report whatever a maintainer would want to be told before their
+name goes on a release, as a release blocker when the release should wait for their answer
+and as worth knowing otherwise.
 
 ## 5. Release
 
@@ -269,8 +294,9 @@ report.
 3. Write the notes and preview the release with them (the command is below). A preview changes
    nothing; it does not run the build either, so run `npm run build` yourself if you want to
    know now that the release will get past it.
-4. **Show a maintainer the version and what makes it that level, the notes and the red
-   flags, and wait for their go-ahead.** An agent never confirms a release on its own.
+4. **Show a maintainer the version and what makes it that level, the notes and the
+   report (release blockers first), and wait for their go-ahead.** An agent never confirms a
+   release on its own.
 5. Run the same command with `--confirm` after the version. It commits, tags and pushes; the
    release workflow then tests, builds and stages the version on npm.
 6. **Tell the maintainer that the version is waiting for them.** It is not public until a
