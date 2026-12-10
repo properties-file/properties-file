@@ -52,6 +52,18 @@ Check the published files, not the commit messages:
 lists in `exports`. Code that none of them exposes has no level of its own: a change to it
 counts for what it changes there, and for nothing when it changes nothing there.
 
+**Only supported use counts.** Supported use is the documented way to call the package:
+those entry points and the documented API, with its types. Code that names a file of the
+package by its path, or that compiled only because it silenced an error (`// @ts-ignore`,
+a cast to `any`), is not supported; neither is a value that both the published types and
+the new ones exclude (section 3). That a change breaks such use calls for no level, no note
+and no red flag: do not look for such breaks, and leave out those that you or a reviewer
+come across. This is about how the package is called, not about what it then does: a change
+to what a supported call does counts as the rest of this section says, documented or not.
+When you think that a way to call the package outside the documentation has to be
+supported, or cannot tell whether one is, do not decide alone: report it as a red flag,
+with the reason, and the maintainer decides.
+
 A change to a public type gets the level of what it does to the code of users, which is not
 always plain: one more value in a type is a feature for those who pass that value, and
 breaks the code of those who list them all. Start from the points below, and report the
@@ -198,7 +210,9 @@ merged. Some of what you find is not for the users of the package but for its ma
 **before** the release: a change that should be looked at again, or undone, instead of
 announced. Report each of these next to the notes, with its commit and its file when it has
 them. Do not leave one out because the notes read well without it, and never word a note so
-that one reads as an improvement.
+that one reads as an improvement. That a change breaks unsupported use (section 2) is not one
+of them: leave it out. The red flags below do not depend on whose code a change breaks, and
+stand all the same.
 
 - **Code, tests, comments or documentation about values the new types exclude**: "untyped
   callers", a number where a boolean is declared, `null` where the type has none. The types
@@ -234,13 +248,13 @@ that one reads as an improvement.
   covers it, and whether it passed for the commit the release is made from (the tip of
   `main`), or that you could not see its result. The CI (`.github/workflows/test.yml`) runs
   `npm run build`, tests included, on the Node.js versions that file lists. On Node.js 0.4.0,
-  it replays the scenarios of `tests/functional/` with the CommonJS build, and loads by name
-  the entry points that run outside a bundler. It runs for every pull request and every push
-  to `main`, and again for the commit of the release when its tag is pushed, before anything
-  is published. What a change of this release depends on and the CI does not check is still
-  something you could not verify: a fix for another version of Node.js or for a tool, or
-  code that behaves differently on an old runtime and that no scenario of
-  `tests/functional/` exercises.
+  it replays the scenarios of `tests/functional/` with the CommonJS build, checks what a key
+  named `__proto__` gives there, and loads by name the entry points that run outside a
+  bundler. It runs for every pull request and every push to `main`, and again for the commit
+  of the release when its tag is pushed, before anything is published. What a change of this
+  release depends on and the CI does not check is still something you could not verify: a
+  fix for another version of Node.js or for a tool, or code that behaves differently on an
+  old runtime and that nothing in `tests/functional/` exercises.
 
 The list is not complete: report whatever a maintainer would want to be told before their
 name goes on a release. When you find none, say so ("no red flag"): it is part of the

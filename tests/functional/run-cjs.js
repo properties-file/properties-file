@@ -13,6 +13,10 @@
  * destructuring, spread, `for...of`, `Object.assign`, `Array.prototype.includes`,
  * or Promises.
  *
+ * After the scenarios, it checks the one result that depends on the engine and so cannot be
+ * in `golden.json`: what a key named `__proto__` gives (see
+ * `findPrototypeAccessorKeyProblems`).
+ *
  * This is the one file in the repository that cannot be TypeScript: Node.js 0.4
  * predates every TypeScript runtime, and shipping a compiled copy would defeat
  * the point of a dependency-free runner that exercises the real published
@@ -307,6 +311,116 @@ for (var scenarioIndex = 0; scenarioIndex < scenarios.length; scenarioIndex++) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// The `__proto__` key: the one result that depends on the engine
+// ---------------------------------------------------------------------------
+
+/**
+ * Check what a key named `__proto__` gives on this engine, and return what it found wrong.
+ *
+ * It is the one input whose result is not the same on every supported engine, so it cannot be
+ * a scenario of `golden.json`:
+ *
+ * - Where an object gives back the value of a property defined under that name (every Node.js
+ *   after 0.10), `getProperties()` and `toObject()` return the key with its value.
+ * - Where it does not (Node.js 0.10 and earlier, on which reading that name gives the
+ *   prototype of the object whatever was defined), the two functions throw an error that
+ *   names the key and says what to do.
+ *
+ * What does not put the key in a plain object handles it the same way everywhere:
+ * `getKeyCollisions()`, checked here, and `format()`, which a scenario covers.
+ */
+function findPrototypeAccessorKeyProblems(canReturnKey) {
+  var input = '__proto__ = one\nother = two\n__proto__ = three'
+  var readers = [
+    [
+      'getProperties()',
+      function () {
+        return getProperties(input)
+      },
+    ],
+    [
+      'Properties#toObject()',
+      function () {
+        return new Properties(input).toObject()
+      },
+    ],
+  ]
+  var problems = []
+
+  try {
+    for (var index = 0; index < readers.length; index++) {
+      var label = readers[index][0]
+      var result = null
+      var thrown = null
+      try {
+        result = readers[index][1]()
+      } catch (error) {
+        thrown = error
+      }
+
+      if (!canReturnKey) {
+        var message = thrown ? String(thrown.message) : ''
+        if (!thrown) {
+          problems.push(label + ' does not throw')
+        } else if (
+          message.indexOf("'__proto__'") === -1 ||
+          message.indexOf('Node.js 0.12') === -1
+        ) {
+          problems.push(label + ' throws another error: ' + message)
+        }
+        continue
+      }
+
+      if (thrown) {
+        problems.push(label + ' threw ' + (thrown.message ? thrown.message : thrown))
+        continue
+      }
+      var keys = Object.keys(result).sort()
+      if (!deepEqual(keys, ['__proto__', 'other'])) {
+        problems.push(label + ' has the keys ' + JSON.stringify(keys))
+      }
+      if (result.__proto__ !== 'three') {
+        problems.push(label + ' has the value ' + JSON.stringify(result.__proto__))
+      }
+      if (result.other !== 'two') {
+        problems.push(label + ' lost the value of another key')
+      }
+      if (Object.getPrototypeOf(result) !== Object.prototype) {
+        problems.push(label + ' changed the prototype of its result')
+      }
+    }
+
+    var collisions = new Properties(input).getKeyCollisions()
+    if (
+      collisions.length !== 1 ||
+      collisions[0].key !== '__proto__' ||
+      collisions[0].nodes.length !== 2
+    ) {
+      problems.push('getKeyCollisions() does not report the key once, with its two nodes')
+    }
+  } catch (error) {
+    problems.push('threw ' + (error && error.message ? error.message : error))
+  }
+
+  return problems
+}
+
+// Whether this engine gives back a value defined under that name, found out here without the
+// package.
+var prototypeAccessorKeyHolder = {}
+Object.defineProperty(prototypeAccessorKeyHolder, '__proto__', {
+  value: 'held',
+  writable: true,
+  enumerable: true,
+  configurable: true,
+})
+var canReturnPrototypeAccessorKey = prototypeAccessorKeyHolder.__proto__ === 'held'
+var prototypeAccessorKeyProblems = findPrototypeAccessorKeyProblems(canReturnPrototypeAccessorKey)
+for (var problemIndex = 0; problemIndex < prototypeAccessorKeyProblems.length; problemIndex++) {
+  console.log('FAIL [__proto__ key]: ' + prototypeAccessorKeyProblems[problemIndex])
+}
+
 if (failCount > 0) {
   console.log(
     '\n[run-cjs] Node ' +
@@ -322,6 +436,27 @@ if (failCount > 0) {
   process.exit(1)
 }
 
+if (prototypeAccessorKeyProblems.length > 0) {
+  console.log(
+    '\n[run-cjs] Node ' +
+      process.version +
+      ' (' +
+      modeLabel +
+      '): the check of the `__proto__` key — FAILED'
+  )
+  process.exit(1)
+}
+
+console.log(
+  '[run-cjs] Node ' +
+    process.version +
+    ' (' +
+    modeLabel +
+    '): a `__proto__` key is ' +
+    (canReturnPrototypeAccessorKey
+      ? 'returned by getProperties() and toObject()'
+      : 'refused with an error by getProperties() and toObject() (no object gives back a value defined under that name on this engine)')
+)
 console.log(
   '[run-cjs] Node ' +
     process.version +

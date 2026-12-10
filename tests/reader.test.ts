@@ -36,6 +36,20 @@ const readUsingToObject = (content: string | Buffer): KeyValuePairObject =>
  */
 const OBJECT_PROTOTYPE_MEMBER_NAMES = Object.getOwnPropertyNames(Object.prototype)
 
+/**
+ * What the engines that cannot return a `__proto__` key do when a property is defined under
+ * that name, as seen by running them: a descriptor that reads as the key does there, or
+ * nothing when they define no property at all. Only reading the key is modelled: on Node.js
+ * 0.4.1 to 0.10, the descriptor of the property still holds the value.
+ */
+const UNRETURNABLE_KEY_ENGINES: [string, PropertyDescriptor | undefined][] = [
+  ['defines nothing under that name (Node.js 0.4.0)', undefined],
+  [
+    'gives the prototype of the object when the key is read (Node.js 0.4.1 to 0.10)',
+    { get: () => Object.prototype, enumerable: true, configurable: true },
+  ],
+]
+
 /** Two readers that must produce identical results. */
 const readers: [string, (content: string | Buffer) => KeyValuePairObject][] = [
   ['getProperties()', readUsingGetProperties],
@@ -43,6 +57,10 @@ const readers: [string, (content: string | Buffer) => KeyValuePairObject][] = [
 ]
 
 describe.each(readers)('%s', (_name, read) => {
+  afterEach(() => {
+    jest.restoreAllMocks()
+  })
+
   it('matches Java output for test-all.properties', () => {
     const content = readFileSync('assets/tests/test-all.properties')
     const result = read(content)
@@ -72,6 +90,13 @@ describe.each(readers)('%s', (_name, read) => {
 
   it('handles BOM characters', () => {
     expect(read('\u{FEFF}hello = world')).toStrictEqual({ hello: 'world' })
+  })
+
+  it('only skips a BOM where the content starts', () => {
+    expect(read('\u{FEFF}\u{FEFF}first = 1\n\u{FEFF}second = 2')).toStrictEqual({
+      '\u{FEFF}first': '1',
+      '\u{FEFF}second': '2',
+    })
   })
 
   it('handles comment lines with # and !', () => {
@@ -144,6 +169,23 @@ describe.each(readers)('%s', (_name, read) => {
     expect(Object.keys(result)).toStrictEqual(['__proto__'])
     expect(Object.getOwnPropertyDescriptor(result, '__proto__')?.value).toBe('second')
   })
+
+  it.each(UNRETURNABLE_KEY_ENGINES)(
+    'throws for a `__proto__` key on an engine that %s',
+    (_engine, definedAs) => {
+      const defineProperty = Object.defineProperty.bind(Object)
+      jest.spyOn(Object, 'defineProperty').mockImplementation((object, key, descriptor) => {
+        if (key !== '__proto__') {
+          return defineProperty(object, key, descriptor)
+        }
+        return definedAs ? defineProperty(object, key, definedAs) : object
+      })
+
+      expect(() => read('other = second\n__proto__ = first')).toThrow(
+        new Error("a key named '__proto__' requires Node.js 0.12 or later (or rename the key)")
+      )
+    }
+  )
 
   it('handles line continuations', () => {
     expect(read('hello = world\\\n  continued')).toStrictEqual({ hello: 'worldcontinued' })

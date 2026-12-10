@@ -1,3 +1,5 @@
+import { setPrototypeAccessorKey } from '../prototype-accessor-key'
+
 import { formatNormalized as formatNormalizedImpl } from './normalize'
 import { parseDocument } from './parse'
 
@@ -73,6 +75,9 @@ export class Properties {
    * Get the effective key-value map (last-wins semantics for duplicate keys).
    *
    * @returns A plain object where each key maps to its last-occurring value.
+   *
+   * @throws Error if the file has a key named `__proto__` and the engine cannot return it in an
+   * object (as on Node.js 0.10 and earlier).
    */
   toObject(): KeyValuePairObject {
     const result: KeyValuePairObject = {}
@@ -82,17 +87,7 @@ export class Properties {
       }
 
       if (node.key === '__proto__') {
-        // A plain assignment to `__proto__` goes through the setter inherited from
-        // `Object.prototype`, which ignores a string: the key would be silently dropped.
-        // Defining it creates a regular own property instead, as `JSON.parse` does on the
-        // same engines. On Node.js 0.4, where `__proto__` is built into every object, the key
-        // still does not appear in the result.
-        Object.defineProperty(result, node.key, {
-          value: node.value,
-          writable: true,
-          enumerable: true,
-          configurable: true,
-        })
+        setPrototypeAccessorKey(result, node.key, node.value)
       } else {
         result[node.key] = node.value
       }

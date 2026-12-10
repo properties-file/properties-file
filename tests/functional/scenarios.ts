@@ -139,9 +139,9 @@ const prototypeMemberKeysInput = [
 ].join('\n')
 
 // The same without `__proto__`, for scenarios that return the parsed object. These scenarios
-// are also replayed on Node.js 0.4, whose engine treats `__proto__` as built into every object
-// rather than as a property an object can own, so `getProperties()` cannot return that key
-// there.
+// are also replayed on Node.js 0.4, and up to Node.js 0.10 no object gives back a value
+// defined under that name, so `getProperties()` and `toObject()` throw an error there.
+// `run-cjs.js` checks what that key gives on each engine, apart from the scenarios.
 const storablePrototypeMemberKeysInput = [
   'constructor = one',
   'toString = two',
