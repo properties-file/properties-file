@@ -233,9 +233,13 @@ Release blockers:
   files it changes, and for which you found nothing that changes for a user who stays within
   the new types. A commit that is not meant to change anything for them is not one of these: it
   corrects a comment, the documentation, a test, the tooling or the CI, and changes nothing of
-  what the package does. Neither is a fix you could not check, because it is for a runtime or
-  a tool you could not run: that one is something you could not verify (the last item of
-  what is worth knowing).
+  what the package does. Neither is a fix you could not verify, because it is for a runtime or
+  a tool you could not run: that one is the next item when the notes announce it, and the
+  last item of what is worth knowing otherwise.
+- **A fix the notes announce that you could not verify**, most often because it is for a
+  runtime or a tool you could not run. What the CI checks is not one of these (the last item
+  of what is worth knowing says what it checks). Say what you could not verify: the
+  maintainer then checks it, has the note say less, or releases it as it is.
 - **A change users can see that no test covers**: for a value the new types accept, the two
   versions differ, and the tests pass with either.
 - **Documented behaviour that changed** in what the commits present as a fix or a
@@ -267,16 +271,17 @@ Worth knowing:
 - **A commit message the code contradicts**, when the message is what is wrong.
 - **A version higher than the changes call for**: a minor version that the maintainer kept
   for changes that call for a patch, or a version that skips numbers (section 2).
-- **Anything you could not verify**, said as such: a runtime you could not run, a statement
-  you took from a commit message. What the CI checks is not one of these: say that the CI
-  covers it and that it passed for the commit the release is made from (the tip of `main`),
-  or that you could not see its result. Wait for a CI that has not finished; one that failed
-  is a release blocker (above). The CI (`.github/workflows/test.yml`) runs `npm run build`,
-  tests included, on the Node.js versions that file lists. On Node.js 0.4.0, it replays the
+- **Anything else you could not verify**, said as such: a runtime you could not run, a
+  statement you took from a commit message. A fix the notes announce is not one of these (it
+  is a release blocker, above), and neither is what the CI checks: say that the CI covers it
+  and that it passed for the commit the release is made from (the tip of `main`), or that
+  you could not see its result. Wait for a CI that has not finished; one that failed is a
+  release blocker (above). The CI (`.github/workflows/test.yml`) runs `npm run build`, tests
+  included, on the Node.js versions that file lists. On Node.js 0.4.0, it replays the
   scenarios of `tests/functional/` with the CommonJS build, checks what a key named
   `__proto__` gives there, and loads by name the entry points that run outside a bundler. It
-  runs for every pull request and every push to `main`, and again for the commit
-  of the release when its tag is pushed, before anything is published. What a change of this
+  runs for every pull request and every push to `main`, and again for the commit of the
+  release when its tag is pushed, before anything is published. What a change of this
   release depends on and the CI does not check is still something you could not verify: a
   fix for another version of Node.js or for a tool, or code that behaves differently on an
   old runtime and that nothing in `tests/functional/` exercises.
