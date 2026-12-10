@@ -1,5 +1,19 @@
 # Changelog
 
+## [5.0.8](https://github.com/properties-file/properties-file/compare/v5.0.7...v5.0.8) (2026-12-10)
+
+### Bug Fixes
+
+- **A key named `__proto__` is no longer dropped.** `getProperties()` and `Properties#toObject()` left it out of the object they return; they now return it with its value. On Node.js 0.10 and earlier, where no object can return a value under that name, they throw an error that says so.
+- **The esbuild, Rollup, webpack and Bun plugins keep a `__proto__` key as well**: it was missing from the imported `properties` object. The module emitted for a file without that key is unchanged.
+- **Keys named like a member of `Object.prototype`** (`constructor`, `toString`, `valueOf`, `__proto__`…) are treated like any other key. `format({ deduplicateKeys: true })` removed every property with such a key, even one that appeared only once, and `getKeyCollisions()` threw a `TypeError` as soon as a file had one.
+- **`getKeyCollisions()` returns the duplicate keys in the order in which each first appears in the file.** Keys that JavaScript treats as an array index, such as `2` or `10`, used to come before all the others, in ascending order.
+- **`PropertiesEditor#update` and `upsert` keep the indentation of the property they change.** The whitespace before the key was removed.
+- **`update` and `upsert` no longer glue a value to a key written alone on its line.** Without the `separator` option, a line `key` given the value `value` became `keyvalue`, which is read back as another key with no value; it is now `key = value`.
+- **`insert`, `insertComment` and `insertBlankLine` honor `referenceKey: ''`**, the key of a line such as `= value`. They ignored it and added at the end of the file.
+- **`properties-file/editor`, `/parser`, `/escape` and `/unescape` can be loaded on Node.js before 12.7**, which does not read `exports` in `package.json`: only `properties-file` itself could be found there. TypeScript's `node10` module resolution (also named `node`), which does not read it either, now finds them and `/bundler/*` as well.
+- **A TypeScript project that loads the package with both `import` and `require` compiles without `skipLibCheck`.** Each build had its own copy of the declaration of `*.properties` modules, so such a project failed with `TS2300: Duplicate identifier 'properties'`: for instance a `.mts` and a `.cts` file under `node16` or `nodenext`, or an `import` and an `import x = require()` under `bundler` with `module: preserve`.
+
 ## [5.0.7](https://github.com/properties-file/properties-file/compare/v5.0.6...v5.0.7) (2026-09-04)
 
 ## [5.0.6](https://github.com/properties-file/properties-file/compare/v5.0.5...v5.0.6) (2026-07-26)
