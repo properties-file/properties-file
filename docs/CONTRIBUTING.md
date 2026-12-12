@@ -496,6 +496,13 @@ number of days (`tests/dependency-updates.test.ts`):
 - [`.github/dependabot.yml`](../.github/dependabot.yml), with `cooldown`, for the pull requests
   Dependabot opens (npm packages and GitHub Actions).
 
+The workflows name each action by the hash of a commit, with the version in a comment
+(`actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1`), and never by a tag
+(`actions/checkout@v7`): the owner of an action can move a tag to other code at any time, and a
+hash always names the same code. Dependabot updates the hash and the comment together, after the
+same delay, and a test fails on an action that is named another way
+(`tests/dependency-updates.test.ts`).
+
 What the delay does not cover:
 
 - **What `package-lock.json` already has.** `npm ci` installs the versions of the lockfile
@@ -516,8 +523,8 @@ What the delay does not cover:
   `--min-release-age=0`: the delay would otherwise refuse it for 7 days after each release.
 - **A malicious version that nobody reports within 7 days**, and a package that is harmful
   from its first version.
-- **GitHub Actions between two pull requests of Dependabot.** The workflows name each action
-  by a tag (`actions/checkout@v7`), which its owner can move to other code at any time.
+- **What a workflow downloads when it runs.** `actions/setup-node` installs the newest release
+  of the Node.js version a job asks for, with the npm that comes with it, on the day of the run.
 - **Fixes.** The version that fixes a vulnerability waits like any other, hence the exception
   below.
 
