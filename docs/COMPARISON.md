@@ -236,7 +236,7 @@ What each package parses correctly is in [Case by case](#case-by-case) above. Th
 
 ## When to use what
 
-- **You need a simple key-value object** → `properties-file` (`getProperties`) — the smallest, 100% compliant, and at the top of the benchmark.
+- **You need a simple key-value object** → `properties-file` (`getProperties`) — fastest, smallest, 100% compliant.
 - **You need to inspect or transform the file** → `properties-file` (`Properties`) — lossless data model with normalization.
 - **You need to edit and write back** → `properties-file` (`PropertiesEditor`) — full editing with format preservation.
 - **You need INI-style config parsing** → `properties-reader` — not Java-compliant, but good for INI files with sections.

@@ -209,7 +209,7 @@ Output:
 There are over 20 similar packages available, but most are abandoned, incomplete, or not compliant with the Java specification. See our [detailed comparison](./docs/COMPARISON.md) for benchmarks, compliance tests, and a feature matrix against the most used ones. The short version:
 
 - **100% Java spec compliance** — the only package (alongside `properties-parser`) to pass all test cases.
-- **Fast** — at the top of the [benchmark](./docs/COMPARISON.md#performance) of the packages compared, on a 10,000-entry file.
+- **The fastest** of the packages compared, on a 10,000-entry file (see the [benchmark](./docs/COMPARISON.md#performance)).
 - **Lossless data model** — every comment, blank line, whitespace and duplicate key is kept and can be read, so a file can be inspected, edited and written back unchanged.
 
 Unfortunately, the `.properties` file specification is not well-documented. One reason for this is that it was originally used in Java to store configurations. Today, most applications handle this using JSON, YAML, or other modern formats because these formats are more flexible.
