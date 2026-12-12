@@ -143,6 +143,8 @@ Deletes:
 - `performance/published-packages/.cache/` — downloaded npm packages
 - `performance/benchmarks/.results/` — benchmark results
 - `performance/size/.results/` — size results
+- `performance/comparison/.cache/` — the other packages installed for `npm run comparison`, and
+  the file it writes for `java-properties` to read
 
 ## Pre-release Gate
 
@@ -198,6 +200,67 @@ npm run benchmark -- --version 3.7.0
 npm run size -- --version 3.7.0
 ```
 
+## Comparison with other packages
+
+`npm run comparison` measures this project against the other `.properties` packages on npm and
+writes the measured parts of [`docs/COMPARISON.md`](../docs/COMPARISON.md): the overview, the
+compliance scores with what each package fails, and the timings. It is run by hand when the
+document needs refreshing. It is not part of `npm run build`: it needs the network and runs code
+from other packages.
+
+```bash
+npm run build-artifacts        # the comparison measures the build in dist/
+npm run comparison
+```
+
+What it does:
+
+- **Installs the other packages** into `performance/comparison/.cache/` (git-ignored), at the
+  exact versions listed in `performance/comparison/packages.ts`, without running their install
+  scripts. Their own dependencies are not pinned: npm resolves them on the day of the install,
+  so the size of a package that has some (`properties-reader`) can move a little from one
+  install to the next. They never become dependencies of this project. If npm has a newer
+  version of one of them, the comparison stops and says which version to change in that file.
+  npm does not install a version published less than 7 days ago (see `.npmrc`): until then, the
+  comparison cannot run.
+- **Compliance:** runs every case of `performance/comparison/cases.ts` through each package and
+  compares the result with what Java reads from the same content. Those Java results are stored
+  in `performance/comparison/expected.json`.
+- **Speed:** times each package parsing 10,000 entries with the call it documents for it, until
+  that call returns, each in a process of its own.
+- **Size:** bundles and minifies each package with esbuild, with the options of `npm run size`
+  plus `--platform=node` (some of the packages need Node.js modules), and measures it gzipped.
+- **npm figures:** reads the weekly downloads and the date of the latest version from npm. The
+  dependencies and the Node.js versions come from each installed `package.json`. The TypeScript
+  and Browser columns are not measured: they are written in `packages.ts`.
+
+This project is measured from the local build, under the version of `package.json`: run the
+comparison on a released commit, so that the document describes what is on npm. It stops when
+the version of `package.json` is not the latest on npm.
+
+The notes, the feature table and the advice at the end of the document are kept by hand: the
+comparison does not touch them. Check them against the results after a run.
+
+### Adding or changing a case
+
+A case is a `.properties` content in `performance/comparison/cases.ts`. Its expected result is
+never written by hand: it is what `java.util.Properties.load` reads, produced by
+`performance/comparison/java/Reference.java`. After adding or editing a case, produce the Java
+results again (Java 11 or later must be installed):
+
+```bash
+npm run comparison -- --java
+```
+
+This is the whole comparison with one more step first: it needs the build, the network and a
+released commit like any run, and it rewrites the document. Without `--java`, the comparison
+stops and names the case whose Java result is missing or out of date.
+
+### Adding a package
+
+Add it to `COMPARED_PACKAGES` in `performance/comparison/packages.ts`, with its exact version
+and how it is called, then add its column to the feature table of `docs/COMPARISON.md` by hand.
+
 ## Benchmark Suites
 
 | File                                           | What it measures                                                               |
@@ -244,6 +307,15 @@ performance/
   size/
     compare.ts                      # Compare bundle sizes: current vs baseline
     .results/                       # Generated results (git-ignored)
+  comparison/
+    compare.ts                      # Compare with other packages, write docs/COMPARISON.md
+    packages.ts                     # The packages compared, their versions, how each is called
+    cases.ts                        # The compliance cases
+    expected.json                   # What Java reads from each case (generated)
+    reference.ts                    # Produce and read expected.json
+    java/Reference.java             # The Java program behind expected.json
+    document.ts                     # Write the generated sections of the document
+    .cache/                         # The other packages, installed (git-ignored)
   utilities.ts                      # Shared: baseline resolution, comparison formatting
   README.md
   tsconfig.json

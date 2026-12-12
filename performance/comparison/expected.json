@@ -1,0 +1,212 @@
+{
+  "separator-equals": {
+    "content": "key=value",
+    "entries": {
+      "key": "value"
+    }
+  },
+  "separator-colon": {
+    "content": "key:value",
+    "entries": {
+      "key": "value"
+    }
+  },
+  "separator-space": {
+    "content": "key value",
+    "entries": {
+      "key": "value"
+    }
+  },
+  "separator-tab": {
+    "content": "key\tvalue",
+    "entries": {
+      "key": "value"
+    }
+  },
+  "separator-whitespace-around": {
+    "content": "key  =  value\nother \t=\t value",
+    "entries": {
+      "key": "value",
+      "other": "value"
+    }
+  },
+  "separator-first-wins": {
+    "content": "key=a=b:c",
+    "entries": {
+      "key": "a=b:c"
+    }
+  },
+  "escape-control-characters": {
+    "content": "key=a\\tb\\nc\\rd\\fe",
+    "entries": {
+      "key": "a\tb\nc\rd\fe"
+    }
+  },
+  "escape-unicode": {
+    "content": "key=caf\\u00e9",
+    "entries": {
+      "key": "café"
+    }
+  },
+  "escape-separators-in-key": {
+    "content": "a\\=b\\:c\\ d=value",
+    "entries": {
+      "a=b:c d": "value"
+    }
+  },
+  "escape-unneeded-backslash": {
+    "content": "key=ran\\dom",
+    "entries": {
+      "key": "random"
+    }
+  },
+  "escape-backslash": {
+    "content": "key=C:\\\\temp",
+    "entries": {
+      "key": "C:\\temp"
+    }
+  },
+  "escape-comment-marker-in-key": {
+    "content": "\\#first=one\n\\!second=two",
+    "entries": {
+      "!second": "two",
+      "#first": "one"
+    }
+  },
+  "multiline-value": {
+    "content": "key=first\\\n    second",
+    "entries": {
+      "key": "firstsecond"
+    }
+  },
+  "multiline-key": {
+    "content": "ke\\\n  y=value",
+    "entries": {
+      "key": "value"
+    }
+  },
+  "multiline-even-backslashes": {
+    "content": "key=value\\\\\nother=next",
+    "entries": {
+      "key": "value\\",
+      "other": "next"
+    }
+  },
+  "multiline-odd-backslashes": {
+    "content": "key=a\\\\\\\nb",
+    "entries": {
+      "key": "a\\b"
+    }
+  },
+  "multiline-comment-marker": {
+    "content": "key=a\\\n#b",
+    "entries": {
+      "key": "a#b"
+    }
+  },
+  "comment-lines": {
+    "content": "# comment\n! comment\n   # indented\n\t! indented\nkey=value",
+    "entries": {
+      "key": "value"
+    }
+  },
+  "comment-marker-in-value": {
+    "content": "key=a#b!c",
+    "entries": {
+      "key": "a#b!c"
+    }
+  },
+  "blank-lines": {
+    "content": "\n   \nfirst=one\n\n\t\nsecond=two\n",
+    "entries": {
+      "first": "one",
+      "second": "two"
+    }
+  },
+  "line-endings-crlf": {
+    "content": "first=one\r\nsecond=two\r\n",
+    "entries": {
+      "first": "one",
+      "second": "two"
+    }
+  },
+  "line-endings-cr": {
+    "content": "first=one\rsecond=two\r",
+    "entries": {
+      "first": "one",
+      "second": "two"
+    }
+  },
+  "key-leading-whitespace": {
+    "content": "   key=value",
+    "entries": {
+      "key": "value"
+    }
+  },
+  "value-empty": {
+    "content": "key=",
+    "entries": {
+      "key": ""
+    }
+  },
+  "key-only": {
+    "content": "key",
+    "entries": {
+      "key": ""
+    }
+  },
+  "key-empty": {
+    "content": "=value",
+    "entries": {
+      "": "value"
+    }
+  },
+  "value-trailing-whitespace": {
+    "content": "key=value   ",
+    "entries": {
+      "key": "value   "
+    }
+  },
+  "key-duplicate": {
+    "content": "key=first\nother=between\nkey=last",
+    "entries": {
+      "key": "last",
+      "other": "between"
+    }
+  },
+  "non-ascii": {
+    "content": "clé=valeur ü 日本",
+    "entries": {
+      "clé": "valeur ü 日本"
+    }
+  },
+  "pitfall-proto-key": {
+    "content": "__proto__=value\nother=kept",
+    "entries": {
+      "__proto__": "value",
+      "other": "kept"
+    }
+  },
+  "pitfall-inherited-names": {
+    "content": "constructor=value of constructor\nhasOwnProperty=value of hasOwnProperty\nisPrototypeOf=value of isPrototypeOf\npropertyIsEnumerable=value of propertyIsEnumerable\ntoLocaleString=value of toLocaleString\ntoString=value of toString\nvalueOf=value of valueOf",
+    "entries": {
+      "constructor": "value of constructor",
+      "hasOwnProperty": "value of hasOwnProperty",
+      "isPrototypeOf": "value of isPrototypeOf",
+      "propertyIsEnumerable": "value of propertyIsEnumerable",
+      "toLocaleString": "value of toLocaleString",
+      "toString": "value of toString",
+      "valueOf": "value of valueOf"
+    }
+  },
+  "pitfall-typed-values": {
+    "content": "boolean=true\nnumber=007\nnothing=null\nexponent=1e3\ndecimal=1.50",
+    "entries": {
+      "boolean": "true",
+      "decimal": "1.50",
+      "exponent": "1e3",
+      "nothing": "null",
+      "number": "007"
+    }
+  }
+}
