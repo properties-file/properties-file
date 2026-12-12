@@ -6,6 +6,10 @@
  * `npm-check-updates`, `.github/dependabot.yml` for Dependabot. These tests keep them at the
  * same number of days, and fail on an exception that was committed: the exception made for an
  * urgent fix is an option of one command, and never stays in a file.
+ *
+ * The delay does not hold for an action that a workflow names by a tag, which can be moved to
+ * other code at any time: the tests of "the actions the workflows use" keep every action named
+ * by the hash of a commit.
  */
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -231,5 +235,28 @@ describe('`npm run ncu-update`', () => {
 
     expect(status).toBe(1)
     expect(output).toContain('this is not npm')
+  })
+})
+
+describe('the actions the workflows use', () => {
+  const workflowsPath = path.join('.github', 'workflows')
+  // What follows each `uses:`, comment included. A workflow of this repository (`./…`) is left
+  // out: it is the code of the commit that runs.
+  const actions = readdirSync(workflowsPath)
+    .flatMap((name) =>
+      Array.from(
+        readFileSync(path.join(workflowsPath, name), 'utf8').matchAll(/^ *(?:- )?uses: (.*)$/gm),
+        ([, action]) => action
+      )
+    )
+    .filter((action) => !action.startsWith('./'))
+
+  it('are each named by the hash of a commit, with the version in a comment', () => {
+    // A tag (`actions/checkout@v7`) can be moved to other code by the owner of the action. The
+    // comment tells a reader which version the hash is, and Dependabot updates it with the hash.
+    const named = /^[\w.-]+\/[\w./-]+@[\da-f]{40} # v\d+(?:\.\d+)*$/
+
+    expect(actions).not.toHaveLength(0)
+    expect(actions.filter((action) => !named.test(action))).toStrictEqual([])
   })
 })
