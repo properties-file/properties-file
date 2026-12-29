@@ -186,7 +186,7 @@
     "jest": "30.5.2",
     "jiti": "2.7.0",
     "jsonc-eslint-parser": "3.3.2",
-    "knip": "6.49.0",
+    "knip": "6.55.0",
     "npm-check-updates": "23.1.1",
     "prettier": "3.10.1",
     "publint": "0.3.25",
