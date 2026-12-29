@@ -161,7 +161,6 @@
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "0.18.5",
-    "@eslint-community/regexpp": "4.12.2",
     "@eslint/js": "10.0.1",
     "@swc/core": "1.16.22",
     "@types/bun": "1.4.5",
@@ -191,7 +190,6 @@
     "npm-check-updates": "23.1.1",
     "prettier": "3.10.1",
     "publint": "0.3.25",
-    "regexp-ast-analysis": "0.7.1",
     "rollup": "4.70.2",
     "terser": "5.51.4",
     "tinybench": "6.2.5",

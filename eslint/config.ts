@@ -560,14 +560,6 @@ export default defineConfig(
       // Block comments whose content fits on one line stay on one line.
       // @see https://github.com/sindresorhus/eslint-plugin-unicorn/blob/main/docs/rules/single-line-block-comment-style.md
       'unicorn/single-line-block-comment-style': ['error', 'single-line'],
-      // Every regular expression has the `u` flag: it reads a character outside the Basic
-      // Multilingual Plane as one character and not as two halves, and it refuses an escape that
-      // means nothing. The flag is ES2015: the build removes it from the literals of shipped
-      // code, and fails on one it cannot prove to behave the same without it (see "RegExp `u`
-      // flag" in src/build-scripts/downlevel/README.md). Such a pattern is written without the
-      // flag and exempted, with the reason.
-      // @see https://ota-meshi.github.io/eslint-plugin-regexp/rules/require-unicode-regexp.html
-      'regexp/require-unicode-regexp': 'error',
       // Disable modern API rules for backward compatibility (see UNICORN_MODERN_API_RULES).
       ...setRules(UNICORN_MODERN_API_RULES, 'off'),
       // Disable typescript-eslint stylistic rules that suggest ES2015+ runtime APIs
@@ -601,6 +593,14 @@ export default defineConfig(
       // Allow `console.log` for status output, benchmark results, and test diagnostics.
       // @see https://eslint.org/docs/latest/rules/no-console
       'no-console': 'off',
+      // Every regular expression literal has the `u` flag: it reads a character outside the Basic
+      // Multilingual Plane as one character and not as two halves, and it refuses an escape that
+      // means nothing. Not in shipped code: the flag is ES2015, so the build would have to remove
+      // it, and nothing proves that a pattern behaves the same without it (the fix of this rule
+      // adds the flag only where it sees that behaviour is kept, but it does not look at
+      // patterns that can match nothing, such as `/x*/g`).
+      // @see https://ota-meshi.github.io/eslint-plugin-regexp/rules/require-unicode-regexp.html
+      'regexp/require-unicode-regexp': 'error',
     },
   },
   // The downlevel transform works on ts-morph nodes, whose classes are declared with a base that

@@ -21,8 +21,6 @@ Shipped artifacts must run on ES5 runtimes (down to Node.js 0.4), but shipped so
 modern syntax and APIs. Syntax is transpiled by the compilers. Runtime APIs cannot be: the
 downlevel transform (`src/build-scripts/downlevel/`) rewrites each supported API (e.g.
 `String.prototype.includes`, `Object.entries`) into an exact ES5 equivalent before compilation.
-It also removes the `u` flag of a regular expression, which the compilers leave, where the
-pattern is proven to match the same without it, and fails the build where it is not.
 The build then runs every `eslint-plugin-es-x` `restrict-to-es5` rule against the built output
 (`src/build-scripts/verify-es5-output.ts`): an API the transform does not cover fails the build
 there, and has to be added to the transform's catalog or written in ES5 (see its `README.md`).

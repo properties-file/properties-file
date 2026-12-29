@@ -23,9 +23,7 @@ Backward compatibility is handled by three cooperating mechanisms, each owning o
    the method simply does not exist on an old runtime. Instead, each supported API is
    **rewritten** into an equivalent ES5 expression (e.g. `x.includes(y)` →
    `x.indexOf(y) !== -1`) before compilation, using the TypeScript type checker to know what is
-   being rewritten (a `string` receiver, an array, a numeric element type, …). One piece of
-   syntax is handled here too, because the compilers used here do not lower it: the `u` flag of
-   a RegExp literal (see [RegExp `u` flag](#regexp-u-flag)).
+   being rewritten (a `string` receiver, an array, a numeric element type, …).
 
 Two verification layers make the guarantee provable rather than aspirational:
 
@@ -95,10 +93,8 @@ iterator that escapes a `for...of`; a `for...of .entries()` binding where the in
 isn't a plain identifier (a rest element or default value there is meaningless — `entries()`
 always yields exactly one index and one value per iteration); `replaceAll` with a RegExp search
 value that lacks the `g` flag (native `replaceAll` always throws `TypeError` for this, so failing
-the build is strictly better than shipping a call that always throws). It also refuses a RegExp
-literal whose `u` flag is not proven to change nothing: ES5 has no such flag, and the proof
-leaves out patterns that would be fine (see [RegExp `u` flag](#regexp-u-flag)). Refusal messages
-state the semantic reason.
+the build is strictly better than shipping a call that always throws). Refusal messages state the
+semantic reason.
 
 ## Supported APIs
 
@@ -138,52 +134,6 @@ state the semantic reason.
 | `String#padStart` / `padEnd`                  | Helper with exact fill/truncation semantics.                            |
 | `Object.values` / `Object.entries`            | Helper: `Object.keys` loop (same own-enumerable-key order).             |
 | `Array#toSpliced`                             | Helper: `slice()` copy, then `.splice(...)` the copy.                   |
-| RegExp literal with the `u` flag              | The same literal without the flag, for a pattern proven to behave the   |
-|                                               | same without it; a build error otherwise.                               |
-
-## RegExp `u` flag
-
-Source patterns carry the `u` flag (`regexp/require-unicode-regexp`), which is ES2015: SWC would
-compile `/x/u` to `RegExp("x", "u")`, a `SyntaxError` on an ES5 engine. The catalog removes
-the flag instead, which is only right for a pattern that matches the same without it (only
-the RegExp itself still tells: its text, and its `unicode` and `flags` properties). The entry takes a
-pattern as such when all of the following holds. This leaves out patterns that would be fine,
-and none that would not:
-
-- **No `i` flag**, on the literal or on a group (`(?i:k)`). The two ways of matching do not
-  fold case alike: with `u`, `k` also matches U+212A (Kelvin sign) and `s` U+017F. A group that
-  changes flags is refused whatever it changes.
-- **No escape that exists with the flag only** (`\u{FEFF}`, `\p{L}`), **and no character outside
-  the Basic Multilingual Plane**, or half of one: without the flag, such a character is two.
-- **Every class or escape that matches a character matches the same ones either way, and never
-  half of a character outside the Basic Multilingual Plane.** This leaves out `.`, `\S` or
-  `[^a]`: they match such a character whole with the flag, and one half at a time without it.
-- **Every match consumes at least one character.** Matching starts again at every code unit
-  without the flag, and at every character with it, so a pattern that can match nothing
-  (`/x*/g`, `/\B/`) may be found between the two halves of such a character without the flag
-  only.
-
-The pattern is read with `@eslint-community/regexpp`, the parser of ESLint. The sets of
-characters and the lengths of matches come from `regexp-ast-analysis`, the library the rules of
-`eslint-plugin-regexp` are built on. The automatic fix of
-`regexp/require-unicode-regexp` is not the proof: it adds the flag to `/x*/g`.
-
-A literal that is not a valid pattern, with the flag or without it, is refused as well.
-
-What to do with a pattern the entry refuses depends on the reason:
-
-- **Write it so that it matches the same either way**, and keep the flag. `\uFEFF` does where
-  `\u{FEFF}` does not: `unicorn/prefer-unicode-code-point-escapes` asks for the second, so the
-  line is exempted from it, as in `src/index.ts`. The same goes for `[0-9A-Fa-f]`, where
-  `regexp/use-ignore-case` asks for the `i` flag.
-- **Or write the pattern that is right without the flag**, since that is the one ES5 runs,
-  remove the flag, and exempt the line from `regexp/require-unicode-regexp` with the reason, as
-  `REGEX_ESCAPE_UNICODE` is in `src/escape/index.ts`: it has to match each half of a character
-  on its own. Removing the flag alone is not enough when the pattern needs it: `\p{L}` without
-  the flag is the letters `p{L}`.
-
-Only literals are rewritten. A pattern built with `new RegExp(...)` is left as it is: in shipped
-code it is written without the flag and exempted too, since the ES5 output gate refuses the flag.
 
 ## Adding a catalog entry
 
@@ -220,9 +170,8 @@ The catalog, the ESLint configuration, and the tests must stay consistent. The c
 ## Troubleshooting
 
 - **Build fails with a "cannot downlevel this usage" error** — a source file uses a supported
-  API in one of the few genuinely unsupported (non-ES5-expressible) forms, or a RegExp literal
-  whose `u` flag is not proven to change nothing. The message includes the location, the
-  offending code, and the fix.
+  API in one of the few genuinely unsupported (non-ES5-expressible) forms. The message includes
+  the location, the offending code, and the fix.
 - **Build fails with "catalog rule … still matched after the rewrite pass"** — an internal bug
   in a catalog rule (its matcher and its rewrite disagree about what it handles); fix the rule,
   not the source.

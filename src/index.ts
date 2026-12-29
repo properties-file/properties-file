@@ -96,8 +96,8 @@ export const getProperties = (content: string | Buffer): KeyValuePairObject => {
   // Split into physical lines using V8's optimized native split. A BOM is split off like a line
   // ending: `^` only matches where the content starts, so a BOM leaves an empty first line,
   // which is skipped like any other blank line.
-  // eslint-disable-next-line unicorn/prefer-unicode-code-point-escapes -- `\u{...}` is an escape only with the `u` flag, which the build removes from shipped patterns
-  const lines = source.split(/^\uFEFF|\r\n|\r|\n/u)
+  // eslint-disable-next-line unicorn/prefer-unicode-code-point-escapes -- `\u{...}` in a regex requires the ES2015 `u` flag, which would survive into the ES5 output
+  const lines = source.split(/^\uFEFF|\r\n|\r|\n/)
   const lineCount = lines.length
 
   for (let lineIndex = 0; lineIndex < lineCount; lineIndex++) {

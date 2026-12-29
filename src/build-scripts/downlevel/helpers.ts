@@ -17,8 +17,7 @@
  * with no equivalent rewrite at all: spread call arguments (see
  * {@link refuseSpreadArguments}), constructs whose ES2015 semantics have no ES5 counterpart
  * (an escaped `.entries()` iterator), and labeled `.entries()` loops (a label cannot target
- * the rewrite's block wrapper). One refusal is of another kind: a RegExp literal whose `u` flag
- * is not proven to change nothing (see `CATALOG_RULE_REGEXP_UNICODE_FLAG` in `catalog.ts`).
+ * the rewrite's block wrapper).
  */
 import { Node, SyntaxKind, ts } from 'ts-morph'
 

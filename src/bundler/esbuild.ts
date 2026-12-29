@@ -14,7 +14,6 @@ import type { Plugin } from 'esbuild'
 const esbuildPlugin = (): Plugin => ({
   name: 'properties-file',
   setup: (build): void => {
-    // eslint-disable-next-line regexp/require-unicode-regexp -- esbuild does not run this pattern as JavaScript: it reads it as a Go regular expression, which has no `u` flag
     build.onLoad({ filter: /\.properties$/ }, ({ path: filePath }) => ({
       contents: `export const properties = ${serializeProperties(getProperties(readFileSync(filePath, 'utf8')))};`,
       loader: 'js',
