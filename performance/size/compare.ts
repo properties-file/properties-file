@@ -268,12 +268,12 @@ const buildSizeComparison = (
     }
     const changePercent =
       ((currentResult.gzipped - baselineResult.gzipped) / baselineResult.gzipped) * 100
-    const status: SizeComparisonStatus =
-      changePercent > SIZE_THRESHOLD_PERCENT
-        ? 'BIGGER'
-        : changePercent < -SIZE_THRESHOLD_PERCENT
-          ? 'SMALLER'
-          : 'OK'
+    let status: SizeComparisonStatus = 'OK'
+    if (changePercent > SIZE_THRESHOLD_PERCENT) {
+      status = 'BIGGER'
+    } else if (changePercent < -SIZE_THRESHOLD_PERCENT) {
+      status = 'SMALLER'
+    }
     return {
       name: currentResult.name,
       baselineGzipped: baselineResult.gzipped,

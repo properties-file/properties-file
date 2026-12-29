@@ -435,15 +435,15 @@ export class PropertiesEditor extends Properties {
     const newKey = options.newKey ?? existing.key
     const newValue = options.newValue ?? existing.value
     const shouldEscapeUnicode = options.escapeUnicode === true
-    const escapedKey = shouldEscapeUnicode
-      ? escapeKey(newKey, true)
-      : options.newKey !== undefined
-        ? escapeKey(newKey)
+    // A key or value that is not replaced keeps its escaping as written, unless Unicode
+    // escaping is asked for.
+    const escapedKey =
+      shouldEscapeUnicode || options.newKey !== undefined
+        ? escapeKey(newKey, shouldEscapeUnicode)
         : existing.escapedKey
-    const escapedValue = shouldEscapeUnicode
-      ? escapeValue(newValue, true)
-      : options.newValue !== undefined
-        ? escapeValue(newValue)
+    const escapedValue =
+      shouldEscapeUnicode || options.newValue !== undefined
+        ? escapeValue(newValue, shouldEscapeUnicode)
         : existing.escapedValue
 
     // Determine separator. When the option is not set, the original separator is kept as it
@@ -453,23 +453,19 @@ export class PropertiesEditor extends Properties {
     const isKeyAlone = existing.separatorChar === undefined && existing.separatorLeading === ''
     const newSeparator =
       options.separator ?? (isKeyAlone && escapedValue !== '' ? DEFAULT_SEPARATOR : undefined)
-    const hasNewSeparator = newSeparator !== undefined
-    const separatorChar = hasNewSeparator
-      ? newSeparator === ' '
-        ? undefined
-        : newSeparator
-      : existing.separatorChar
-    const hasSeparatorChar = separatorChar !== undefined
-    const separatorLeading = hasNewSeparator ? ' ' : existing.separatorLeading
-    const separatorTrailing = hasNewSeparator
-      ? hasSeparatorChar
-        ? ' '
-        : ''
-      : existing.separatorTrailing
+    let { separatorChar, separatorLeading, separatorTrailing } = existing
+    if (newSeparator !== undefined) {
+      // A new separator is written with one space on each side; a space separator is that
+      // one space alone.
+      separatorChar = newSeparator === ' ' ? undefined : newSeparator
+      separatorLeading = ' '
+      separatorTrailing = separatorChar === undefined ? '' : ' '
+    }
 
-    const separatorString = hasSeparatorChar
-      ? `${separatorLeading}${separatorChar}${separatorTrailing}`
-      : separatorLeading
+    const separatorString =
+      separatorChar === undefined
+        ? separatorLeading
+        : `${separatorLeading}${separatorChar}${separatorTrailing}`
 
     // With the indentation of the property, which an update does not change: the node keeps
     // it apart, and its lines are written with it.

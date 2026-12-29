@@ -465,6 +465,10 @@ export default defineConfig(
       // own.
       // @see https://eslint.org/docs/latest/rules/no-param-reassign
       'no-param-reassign': 'error',
+      // No conditional expression as a branch of another: the reader has to pair each `?` with
+      // its `:`. An `if`, or one condition that says when the value changes, reads in one pass.
+      // @see https://eslint.org/docs/latest/rules/no-nested-ternary
+      'no-nested-ternary': 'error',
       // No variable or parameter of one letter, other than `_` for what is not used. Property
       // names are left alone: they can come from a format or a library.
       // @see https://eslint.org/docs/latest/rules/id-length
@@ -496,7 +500,11 @@ export default defineConfig(
         'off',
       ],
       /**
-       * Avoids circular conflict between `unicorn/no-nested-ternary` and `prettier`.
+       * Avoids circular conflict between `unicorn/no-nested-ternary` and `prettier`: the rule
+       * allows one nested conditional expression when it is in parentheses, and Prettier
+       * removes them from an `else` branch. The core `no-nested-ternary` rule above is on
+       * instead: it refuses a conditional expression as a branch of another, with or without
+       * parentheses.
        *
        * @see https://github.com/sindresorhus/eslint-plugin-unicorn/issues/2604
        */

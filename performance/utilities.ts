@@ -301,12 +301,12 @@ export const buildComparison = (
     const changePercent =
       ((currentResult.opsPerSecond - baselineResult.opsPerSecond) / baselineResult.opsPerSecond) *
       100
-    const status: ComparisonStatus =
-      changePercent <= -THRESHOLD_PERCENT
-        ? 'REGR'
-        : changePercent >= THRESHOLD_PERCENT
-          ? 'FAST'
-          : 'OK'
+    let status: ComparisonStatus = 'OK'
+    if (changePercent <= -THRESHOLD_PERCENT) {
+      status = 'REGR'
+    } else if (changePercent >= THRESHOLD_PERCENT) {
+      status = 'FAST'
+    }
     return {
       name: currentResult.name,
       baselineOps: baselineResult.opsPerSecond,

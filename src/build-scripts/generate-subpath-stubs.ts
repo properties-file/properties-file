@@ -95,8 +95,12 @@ type SubpathStub = {
  *
  * @returns A negative number, zero, or a positive number, as `Array#sort` expects.
  */
-const compareStrings = (left: unknown, right: unknown): number =>
-  String(left) < String(right) ? -1 : String(left) > String(right) ? 1 : 0
+const compareStrings = (left: unknown, right: unknown): number => {
+  if (String(left) < String(right)) {
+    return -1
+  }
+  return String(left) > String(right) ? 1 : 0
+}
 
 /**
  * Check whether a value is a plain (non-array) object.
