@@ -34,7 +34,8 @@ const TYPESCRIPT_FILES = ['**/*.ts', '**/*.mts', '**/*.cts']
  *
  * 1. Cover the API in the downlevel catalog (see src/build-scripts/downlevel/README.md), or
  * 2. add the rule here with the decision documented (reverting any autofix), or
- * 3. keep the ES5-expressible form and suppress the single site with a justification.
+ * 3. keep the ES5-expressible form and suppress the single site with a justification (or turn
+ *    the rule off for a file that has many such sites, as for `unicorn/prefer-code-point`).
  *
  * Nothing is parked here preemptively. Every push a rule can make is immediately checked by a
  * precise counterpart: uncovered ES APIs fail the build's ES5 output gate; runtime-specific
@@ -46,7 +47,7 @@ const TYPESCRIPT_FILES = ['**/*.ts', '**/*.mts', '**/*.cts']
  * Rules disabled for project-wide *domain* reasons (rather than ES5 compatibility) do not
  * belong here either — this list is re-enabled as errors for non-shipped files, which only
  * makes sense for compatibility-driven exclusions. Domain preferences live with the other
- * unicorn overrides below (e.g. `unicorn/prefer-code-point`).
+ * unicorn overrides below.
  */
 const UNICORN_MODERN_API_RULES: string[] = []
 
@@ -398,6 +399,76 @@ export default defineConfig(
       // Every `switch` over a union (e.g. node `type`) must handle all of its members.
       // @see https://typescript-eslint.io/rules/switch-exhaustiveness-check/
       '@typescript-eslint/switch-exhaustiveness-check': 'error',
+      // `===` and `!==` only: `==` converts its operands before it compares them.
+      // @see https://eslint.org/docs/latest/rules/eqeqeq
+      eqeqeq: ['error', 'always'],
+      // No conversion through an operator (`!!value`, `+value`, `'' + value`): it reads as
+      // something else than a conversion. (`Boolean(value)` is refused as well, see
+      // BOOLEAN_CONVERSION_RESTRICTIONS: the value is compared with the one that is meant.)
+      // @see https://eslint.org/docs/latest/rules/no-implicit-coercion
+      'no-implicit-coercion': 'error',
+      // `{ name }` and not `{ name: name }`: one way to write a property that has the name of
+      // its value. Methods are left to `prefer-arrow-functions` below, which wants an arrow
+      // function where this rule would want `{ run() {} }`.
+      // @see https://eslint.org/docs/latest/rules/object-shorthand
+      'object-shorthand': ['error', 'properties'],
+      // A promise ignores what its executor returns, so a value returned there is a mistake
+      // (most often an arrow function without braces).
+      // @see https://eslint.org/docs/latest/rules/no-promise-executor-return
+      'no-promise-executor-return': 'error',
+      // No file imports itself through other files: the order in which such files load decides
+      // which of them sees an export that is not set yet.
+      // @see https://github.com/un-ts/eslint-plugin-import-x/blob/master/docs/rules/no-cycle.md
+      'import-x/no-cycle': 'error',
+      // A type is exported with `export type`, as it is imported with `import type` (see
+      // `consistent-type-imports` above): a file can then be compiled without the others.
+      // @see https://typescript-eslint.io/rules/consistent-type-exports/
+      '@typescript-eslint/consistent-type-exports': 'error',
+      // Parameters with a default value, and optional ones, come last, so that a caller can
+      // leave them out.
+      // @see https://typescript-eslint.io/rules/default-param-last/
+      '@typescript-eslint/default-param-last': 'error',
+      // A private member that is only set in the constructor says so with `readonly`.
+      // @see https://typescript-eslint.io/rules/prefer-readonly/
+      '@typescript-eslint/prefer-readonly': 'error',
+      // A function that returns a promise is `async`: it then never throws to its caller, who
+      // only has the rejected promise to handle.
+      // @see https://typescript-eslint.io/rules/promise-function-async/
+      '@typescript-eslint/promise-function-async': 'error',
+      // No namespace or enum name in front of a member that is already in scope.
+      // @see https://typescript-eslint.io/rules/no-unnecessary-qualifier/
+      '@typescript-eslint/no-unnecessary-qualifier': 'error',
+      // No `export {}` in a file that is a module already.
+      // @see https://typescript-eslint.io/rules/no-useless-empty-export/
+      '@typescript-eslint/no-useless-empty-export': 'error',
+      // Types, classes, interfaces and enums are named in PascalCase.
+      // @see https://typescript-eslint.io/rules/naming-convention/
+      '@typescript-eslint/naming-convention': [
+        'error',
+        { selector: 'typeLike', format: ['PascalCase'] },
+      ],
+      // One blank line between the description of a documentation comment and its tags.
+      // @see https://github.com/gajus/eslint-plugin-jsdoc/blob/main/docs/rules/tag-lines.md
+      'jsdoc/tag-lines': ['error', 'any', { startLines: 1 }],
+      // No name that hides one of an outer scope: the reader takes one for the other.
+      // @see https://typescript-eslint.io/rules/no-shadow/
+      '@typescript-eslint/no-shadow': 'error',
+      // A function member of a type is written as a property (`run: () => void`): the method
+      // form (`run(): void`) is checked less strictly for its parameters.
+      // @see https://typescript-eslint.io/rules/method-signature-style/
+      '@typescript-eslint/method-signature-style': 'error',
+      // A function that throws says so with `@throws`. The rule does not see what an `async`
+      // function throws: those are documented by hand.
+      // @see https://github.com/gajus/eslint-plugin-jsdoc/blob/main/docs/rules/require-throws.md
+      'jsdoc/require-throws': 'error',
+      // A parameter keeps the value it was called with: a new value goes in a variable of its
+      // own.
+      // @see https://eslint.org/docs/latest/rules/no-param-reassign
+      'no-param-reassign': 'error',
+      // No variable or parameter of one letter, other than `_` for what is not used. Property
+      // names are left alone: they can come from a format or a library.
+      // @see https://eslint.org/docs/latest/rules/id-length
+      'id-length': ['error', { min: 2, properties: 'never', exceptions: ['_'] }],
       // Checks members (classes, interfaces, types) and applies consistent ordering.
       // @see https://typescript-eslint.io/rules/member-ordering/
       '@typescript-eslint/member-ordering': [
@@ -446,16 +517,6 @@ export default defineConfig(
        * order (e.g. handling the exceptional case first); left to author judgment.
        */
       'unicorn/no-negated-condition': 'off',
-      /**
-       * Code-unit (`charCodeAt`/`fromCharCode`) string handling is the domain-correct form
-       * for this project, everywhere: the `.properties` format is defined over UTF-16 code
-       * units (a Java `\uXXXX` escape is one code unit; an astral character is two escapes
-       * forming a surrogate pair), so code-point APIs would produce spec-invalid escapes.
-       * This is a domain preference, not an ES5-compatibility exclusion —
-       * `codePointAt`/`fromCodePoint` are downlevel-catalog-coverable if a genuine
-       * code-point use case ever appears (see src/build-scripts/downlevel/README.md).
-       */
-      'unicorn/prefer-code-point': 'off',
       /**
        * Extracting nested-loop `break`/`continue` into functions adds call overhead and hurts
        * readability in the character-scanning parser hot paths (guarded by the benchmark suite).
@@ -545,6 +606,21 @@ export default defineConfig(
     files: TYPESCRIPT_FILES.map((pattern) => `src/build-scripts/downlevel/${pattern}`),
     rules: {
       '@typescript-eslint/no-unsafe-class-instance-assignment': 'off',
+    },
+  },
+  // These four files read or write the format one UTF-16 code unit at a time, which is how Java
+  // defines it (a `\uXXXX` escape is one code unit), so they keep `charCodeAt`, and
+  // `fromCharCode` where an escape is read back. The code-point functions would give the same
+  // results here: every comparison is with a character of the Basic Multilingual Plane, and what
+  // is escaped is matched one code unit at a time. But `codePointAt` returns
+  // `number | undefined`, and both are ES2015 functions that the downlevel catalog does not
+  // rewrite: this is the third decision of the policy written on `UNICORN_MODERN_API_RULES`.
+  // The rule stays on everywhere else.
+  // @see https://github.com/sindresorhus/eslint-plugin-unicorn/blob/main/docs/rules/prefer-code-point.md
+  {
+    files: ['src/index.ts', 'src/escape/index.ts', 'src/parser/parse.ts', 'src/unescape/index.ts'],
+    rules: {
+      'unicorn/prefer-code-point': 'off',
     },
   },
   // Bundler integration plugins (shipped, but Node.js-context by nature: they run inside

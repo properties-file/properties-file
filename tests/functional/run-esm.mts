@@ -181,43 +181,48 @@ const builtModules: BuiltModules = builtModulesCandidate
  * Deep-compare two JSON-shaped values: objects (by full key-set equality), arrays, and
  * primitives.
  *
- * @param a - The first value.
- * @param b - The second value.
+ * @param first - The first value.
+ * @param second - The second value.
  *
  * @returns `true` if the values are structurally identical.
  */
-const isDeepEqual = (a: unknown, b: unknown): boolean => {
-  if (a === b) {
+const isDeepEqual = (first: unknown, second: unknown): boolean => {
+  if (first === second) {
     return true
   }
   if (
-    typeof a !== typeof b ||
-    typeof a !== 'object' ||
-    a === null ||
-    typeof b !== 'object' ||
-    b === null
+    typeof first !== typeof second ||
+    typeof first !== 'object' ||
+    first === null ||
+    typeof second !== 'object' ||
+    second === null
   ) {
     return false
   }
 
-  const isArrayA = Array.isArray(a)
-  const isArrayB = Array.isArray(b)
-  if (isArrayA !== isArrayB) {
+  const isFirstArray = Array.isArray(first)
+  const isSecondArray = Array.isArray(second)
+  if (isFirstArray !== isSecondArray) {
     return false
   }
 
-  if (isArrayA && isArrayB) {
-    return a.length === b.length && a.every((value, index) => isDeepEqual(value, b[index]))
+  if (isFirstArray && isSecondArray) {
+    return (
+      first.length === second.length &&
+      first.every((value, index) => isDeepEqual(value, second[index]))
+    )
   }
 
-  if (!isRecord(a) || !isRecord(b)) {
+  if (!isRecord(first) || !isRecord(second)) {
     return false
   }
-  const aKeys = Object.keys(a).toSorted((left, right) => left.localeCompare(right))
-  const bKeys = Object.keys(b).toSorted((left, right) => left.localeCompare(right))
+  const firstKeys = Object.keys(first).toSorted((left, right) => left.localeCompare(right))
+  const secondKeys = Object.keys(second).toSorted((left, right) => left.localeCompare(right))
   return (
-    aKeys.length === bKeys.length &&
-    aKeys.every((key, index) => key === bKeys[index] && isDeepEqual(a[key], b[key]))
+    firstKeys.length === secondKeys.length &&
+    firstKeys.every(
+      (key, index) => key === secondKeys[index] && isDeepEqual(first[key], second[key])
+    )
   )
 }
 

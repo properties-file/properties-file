@@ -33,6 +33,8 @@ const getPackageName = (): string => {
  * Always queries npm (not cached) to detect new releases.
  *
  * @returns The version string (e.g. "4.0.0").
+ *
+ * @throws Error if npm does not give the version.
  */
 export const getLatestPublishedVersion = (): string => {
   const packageName = getPackageName()
@@ -67,6 +69,8 @@ export const getLatestPublishedVersion = (): string => {
  * @param version - The npm version to fetch (e.g. "4.0.0").
  *
  * @returns The path to the cached package root (contains dist/, package.json, etc.).
+ *
+ * @throws Error if the package cannot be downloaded from npm, or its archive extracted.
  */
 export const getPublishedPackageDirectory = (version: string): string => {
   const versionCacheDirectory = path.resolve(cacheDirectory, version)

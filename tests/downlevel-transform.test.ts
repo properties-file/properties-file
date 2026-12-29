@@ -55,6 +55,8 @@ const rewrite = (text: string): SourceFile => {
  *
  * @param text - The TypeScript source text expected to be refused.
  * @param expectedMessageParts - Substrings the thrown error message must contain.
+ *
+ * @throws Error if the rewrite is not refused.
  */
 const expectRefusal = (text: string, expectedMessageParts: string[]): void => {
   const result = noThrow(() => rewrite(text))
@@ -652,6 +654,8 @@ describe('downlevel catalog - non-catalog code', () => {
  * @param isExpectedShape - Type guard validating the evaluated helper's function shape.
  *
  * @returns The compiled helper function.
+ *
+ * @throws Error if the helper does not evaluate to what `isExpectedShape` accepts.
  */
 const compileHelper = <HelperFunction>(
   name: DownlevelHelperName,
@@ -858,10 +862,12 @@ describe('downlevel emitted helpers - runtime equivalence with the native method
 
   it('downlevelStartsWithAt matches native String#startsWith for all position ranges', () => {
     const doesStartWithAt = compileHelper('downlevelStartsWithAt', isStringPredicateHelper)
-    for (const s of strings) {
-      for (const p of patterns) {
+    for (const string of strings) {
+      for (const pattern of patterns) {
         for (const position of positions) {
-          expect(doesStartWithAt(s, p, position)).toBe(s.startsWith(p, position))
+          expect(doesStartWithAt(string, pattern, position)).toBe(
+            string.startsWith(pattern, position)
+          )
         }
       }
     }
@@ -869,10 +875,10 @@ describe('downlevel emitted helpers - runtime equivalence with the native method
 
   it('downlevelEndsWithAt matches native String#endsWith for all end-position ranges', () => {
     const doesEndWithAt = compileHelper('downlevelEndsWithAt', isStringPredicateHelper)
-    for (const s of strings) {
-      for (const p of patterns) {
+    for (const string of strings) {
+      for (const pattern of patterns) {
         for (const end of positions) {
-          expect(doesEndWithAt(s, p, end)).toBe(s.endsWith(p, end))
+          expect(doesEndWithAt(string, pattern, end)).toBe(string.endsWith(pattern, end))
         }
       }
     }
@@ -880,9 +886,9 @@ describe('downlevel emitted helpers - runtime equivalence with the native method
 
   it('downlevelEndsWith matches native String#endsWith', () => {
     const doesEndWith = compileHelper('downlevelEndsWith', isPlainEndsWithHelper)
-    for (const s of strings) {
-      for (const p of patterns) {
-        expect(doesEndWith(s, p)).toBe(s.endsWith(p))
+    for (const string of strings) {
+      for (const pattern of patterns) {
+        expect(doesEndWith(string, pattern)).toBe(string.endsWith(pattern))
       }
     }
   })
@@ -954,9 +960,9 @@ describe('downlevel emitted helpers - runtime equivalence with the native method
     ]
     // Exercising dynamic GetSubstitution patterns against native replaceAll is the point of this
     // equivalence test.
-    for (const [s, search, replacement] of cases) {
+    for (const [string, search, replacement] of cases) {
       // eslint-disable-next-line unicorn/no-unsafe-string-replacement
-      expect(helper(s, search, replacement)).toBe(s.replaceAll(search, replacement))
+      expect(helper(string, search, replacement)).toBe(string.replaceAll(search, replacement))
     }
   })
 
@@ -972,9 +978,10 @@ describe('downlevel emitted helpers - runtime equivalence with the native method
     ]
     // Comparing the helper's replacer-calling convention against native replaceAll is the point
     // of this test.
-    for (const [s, search] of cases) {
+    for (const [string, search] of cases) {
       // eslint-disable-next-line unicorn/no-unsafe-string-replacement
-      expect(helper(s, search, describeReplacer)).toBe(s.replaceAll(search, describeReplacer))
+      const expected = string.replaceAll(search, describeReplacer)
+      expect(helper(string, search, describeReplacer)).toBe(expected)
     }
   })
 
@@ -1081,18 +1088,20 @@ describe('downlevel emitted helpers - runtime equivalence with the native method
     // Wrapped in inline arrows (rather than passed by reference) so native and the helper both
     // observe the exact same predicate identity per call, matching this repository's
     // no-array-callback-reference convention.
-    expect(findHelper(array, isBiggerThanThree)).toBe(array.find((v) => isBiggerThanThree(v)))
+    expect(findHelper(array, isBiggerThanThree)).toBe(
+      array.find((value) => isBiggerThanThree(value))
+    )
     expect(findHelper(array, isBiggerThanOneHundred)).toBe(
-      array.find((v) => isBiggerThanOneHundred(v))
+      array.find((value) => isBiggerThanOneHundred(value))
     )
     expect(findIndexHelper(array, isBiggerThanThree)).toBe(
-      array.findIndex((v) => isBiggerThanThree(v))
+      array.findIndex((value) => isBiggerThanThree(value))
     )
     expect(findLastHelper(array, isBiggerThanThree)).toBe(
-      array.findLast((v) => isBiggerThanThree(v))
+      array.findLast((value) => isBiggerThanThree(value))
     )
     expect(findLastIndexHelper(array, isBiggerThanThree)).toBe(
-      array.findLastIndex((v) => isBiggerThanThree(v))
+      array.findLastIndex((value) => isBiggerThanThree(value))
     )
 
     const thisArgument = { threshold: 4 }
@@ -1107,10 +1116,10 @@ describe('downlevel emitted helpers - runtime equivalence with the native method
     const findIndexHelper = compileHelper('downlevelArrayFindIndex', isFindFamilyHelper)
 
     expect(runGrowingArrayFind((array, isMatch) => findHelper(array, isMatch))).toStrictEqual(
-      runGrowingArrayFind((array, isMatch) => array.find((v) => isMatch(v)))
+      runGrowingArrayFind((array, isMatch) => array.find((value) => isMatch(value)))
     )
     expect(runGrowingArrayFind((array, isMatch) => findIndexHelper(array, isMatch))).toStrictEqual(
-      runGrowingArrayFind((array, isMatch) => array.findIndex((v) => isMatch(v)))
+      runGrowingArrayFind((array, isMatch) => array.findIndex((value) => isMatch(value)))
     )
   })
 
@@ -1143,9 +1152,9 @@ describe('downlevel emitted helpers - runtime equivalence with the native method
       ['ab', -1, 'x'],
       ['ab', 5, 'abc'],
     ]
-    for (const [s, length, pad] of cases) {
-      expect(helper(s, length, pad)).toBe(
-        pad === undefined ? s.padStart(length) : s.padStart(length, pad)
+    for (const [string, length, pad] of cases) {
+      expect(helper(string, length, pad)).toBe(
+        pad === undefined ? string.padStart(length) : string.padStart(length, pad)
       )
     }
   })
@@ -1160,9 +1169,9 @@ describe('downlevel emitted helpers - runtime equivalence with the native method
       ['ab', -1, 'x'],
       ['ab', 5, 'abc'],
     ]
-    for (const [s, length, pad] of cases) {
-      expect(helper(s, length, pad)).toBe(
-        pad === undefined ? s.padEnd(length) : s.padEnd(length, pad)
+    for (const [string, length, pad] of cases) {
+      expect(helper(string, length, pad)).toBe(
+        pad === undefined ? string.padEnd(length) : string.padEnd(length, pad)
       )
     }
   })
@@ -1239,6 +1248,8 @@ const isCallable = functionGuard<(...arguments_: unknown[]) => unknown>()
  * @param expressionText - The rewritten expression's exact source text.
  *
  * @returns A callable function wrapping the expression.
+ *
+ * @throws Error if the expression does not evaluate to a function.
  */
 const compileRewrittenExpression = (
   parameterNames: string[],
@@ -1264,6 +1275,8 @@ const compileRewrittenExpression = (
  * @param sourceText - The TypeScript source to rewrite and compile.
  *
  * @returns The compiled function, running the exact rewritten code the build would ship.
+ *
+ * @throws Error if the snippet does not evaluate `run` to a function.
  */
 const compileRewrittenFunction = (sourceText: string): ((...arguments_: unknown[]) => unknown) => {
   const rewrittenText = rewrite(sourceText).getFullText()
@@ -1281,8 +1294,8 @@ describe('downlevel inline rewrites - runtime equivalence with the native method
   it('#1 literal-array comparison chain matches native Array#includes, including a NaN element', () => {
     const sourceFile = rewrite('declare const x: number\nconst result = [1, NaN, 3].includes(x)\n')
     const rewritten = compileRewrittenExpression(['x'], extractRewrittenExpression(sourceFile))
-    for (const x of [1, 2, 3, NaN, -1, 0]) {
-      expect(rewritten(x)).toBe([1, NaN, 3].includes(x))
+    for (const value of [1, 2, 3, NaN, -1, 0]) {
+      expect(rewritten(value)).toBe([1, NaN, 3].includes(value))
     }
   })
 
@@ -1293,9 +1306,9 @@ describe('downlevel inline rewrites - runtime equivalence with the native method
     const rewritten = compileRewrittenExpression(['s', 'y'], extractRewrittenExpression(sourceFile))
     const strings = ['', 'a', 'abc', 'aabc']
     const patterns = ['', 'a', 'ab', 'bc', 'abcd']
-    for (const s of strings) {
-      for (const y of patterns) {
-        expect(rewritten(s, y)).toBe(s.includes(y))
+    for (const string of strings) {
+      for (const pattern of patterns) {
+        expect(rewritten(string, pattern)).toBe(string.includes(pattern))
       }
     }
   })
@@ -1307,9 +1320,9 @@ describe('downlevel inline rewrites - runtime equivalence with the native method
     const rewritten = compileRewrittenExpression(['s', 'p'], extractRewrittenExpression(sourceFile))
     const strings = ['', 'a', 'abc', 'aabc']
     const patterns = ['', 'a', 'ab', 'bc', 'abcd']
-    for (const s of strings) {
-      for (const p of patterns) {
-        expect(rewritten(s, p)).toBe(s.startsWith(p))
+    for (const string of strings) {
+      for (const pattern of patterns) {
+        expect(rewritten(string, pattern)).toBe(string.startsWith(pattern))
       }
     }
   })
@@ -1321,9 +1334,9 @@ describe('downlevel inline rewrites - runtime equivalence with the native method
     const rewritten = compileRewrittenExpression(['s', 'p'], extractRewrittenExpression(sourceFile))
     const strings = ['', 'a', 'abc', 'aabc']
     const patterns = ['', 'a', 'ab', 'bc', 'abcd']
-    for (const s of strings) {
-      for (const p of patterns) {
-        expect(rewritten(s, p)).toBe(s.endsWith(p))
+    for (const string of strings) {
+      for (const pattern of patterns) {
+        expect(rewritten(string, pattern)).toBe(string.endsWith(pattern))
       }
     }
   })
@@ -1353,8 +1366,8 @@ describe('downlevel inline rewrites - runtime equivalence with the native method
         `declare const s: string\nconst result = s.replaceAll('${search}', 'X')\n`
       )
       const rewritten = compileRewrittenExpression(['s'], extractRewrittenExpression(sourceFile))
-      for (const s of strings) {
-        expect(rewritten(s)).toBe(s.replaceAll(search, 'X'))
+      for (const string of strings) {
+        expect(rewritten(string)).toBe(string.replaceAll(search, 'X'))
       }
     }
   })
@@ -1397,16 +1410,16 @@ describe('downlevel inline rewrites - runtime equivalence with the native method
   it('#11 (x !== x) matches native Number.isNaN for a number-typed simple operand', () => {
     const sourceFile = rewrite('declare const x: number\nconst result = Number.isNaN(x)\n')
     const rewritten = compileRewrittenExpression(['x'], extractRewrittenExpression(sourceFile))
-    for (const x of [NaN, 0, 1, -1, Infinity, -Infinity]) {
-      expect(rewritten(x)).toBe(Number.isNaN(x))
+    for (const value of [NaN, 0, 1, -1, Infinity, -Infinity]) {
+      expect(rewritten(value)).toBe(Number.isNaN(value))
     }
   })
 
   it('#11 global isFinite(x) matches native Number.isFinite for a number-typed operand', () => {
     const sourceFile = rewrite('declare const x: number\nconst result = Number.isFinite(x)\n')
     const rewritten = compileRewrittenExpression(['x'], extractRewrittenExpression(sourceFile))
-    for (const x of [NaN, 0, 1, -1, Infinity, -Infinity]) {
-      expect(rewritten(x)).toBe(Number.isFinite(x))
+    for (const value of [NaN, 0, 1, -1, Infinity, -Infinity]) {
+      expect(rewritten(value)).toBe(Number.isFinite(value))
     }
   })
 

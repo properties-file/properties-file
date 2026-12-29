@@ -28,20 +28,21 @@ export type KeyValuePairObject = Record<string, string>
  * Skip whitespace characters (space, tab, form feed) from a given position.
  *
  * @param string - The string to scan.
- * @param pos - The starting position.
- * @param limit - The end boundary (exclusive).
+ * @param start - The starting position.
  *
- * @returns The position of the first non-whitespace character, or `limit`.
+ * @returns The position of the first non-whitespace character from `start`, or the length of the
+ * string when there is none. A `start` at or past the end of the string is returned unchanged.
  */
-const skipWhitespace = (string: string, pos: number, limit: number): number => {
-  while (pos < limit) {
-    const charCode = string.charCodeAt(pos)
+const skipWhitespace = (string: string, start: number): number => {
+  let position = start
+  while (position < string.length) {
+    const charCode = string.charCodeAt(position)
     if (![CH_SPACE, CH_TAB, CH_FF].includes(charCode)) {
       break
     }
-    pos++
+    position++
   }
-  return pos
+  return position
 }
 
 /**
@@ -104,7 +105,7 @@ export const getProperties = (content: string | Buffer): KeyValuePairObject => {
     const lineLength = line.length
 
     // Skip leading whitespace.
-    const firstNonWs = skipWhitespace(line, 0, lineLength)
+    const firstNonWs = skipWhitespace(line, 0)
 
     // Blank line.
     if (firstNonWs >= lineLength) {
@@ -138,10 +139,7 @@ export const getProperties = (content: string | Buffer): KeyValuePairObject => {
         const nextLength = nextLine.length
         isContinuation = hasContinuation(nextLine)
         segments.push(
-          nextLine.slice(
-            skipWhitespace(nextLine, 0, nextLength),
-            isContinuation ? nextLength - 1 : nextLength
-          )
+          nextLine.slice(skipWhitespace(nextLine, 0), isContinuation ? nextLength - 1 : nextLength)
         )
       }
 
@@ -171,10 +169,10 @@ export const getProperties = (content: string | Buffer): KeyValuePairObject => {
     // `=` or `:` and the whitespace following it. No bounds check is needed: past the end of
     // the line, `skipWhitespace` returns its position unchanged and the character reads as
     // `NaN`, which is neither separator.
-    let valueStart = skipWhitespace(logicalLine, keyEnd, logicalLength)
+    let valueStart = skipWhitespace(logicalLine, keyEnd)
     const separatorCharCode = logicalLine.charCodeAt(valueStart)
     if (separatorCharCode === CH_EQUALS || separatorCharCode === CH_COLON) {
-      valueStart = skipWhitespace(logicalLine, valueStart + 1, logicalLength)
+      valueStart = skipWhitespace(logicalLine, valueStart + 1)
     }
 
     // Unescape and store (last-wins for duplicate keys).

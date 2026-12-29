@@ -112,6 +112,8 @@ const readMetadata = (metadataPath: string): SnapshotMetadata => {
  *
  * @param name - The snapshot name.
  * @param description - A description of what this snapshot represents.
+ *
+ * @throws CliError if a snapshot of that name exists already, or if there is no build to save.
  */
 const save = (name: string, description: string): void => {
   const directory = snapshotDirectory(name)
@@ -203,6 +205,8 @@ const list = (): void => {
  * Delete a saved snapshot.
  *
  * @param name - The snapshot name to delete.
+ *
+ * @throws CliError if there is no snapshot of that name.
  */
 const deleteSnapshot = (name: string): void => {
   const directory = snapshotDirectory(name)
@@ -223,6 +227,10 @@ const deleteSnapshot = (name: string): void => {
  * allowing instant benchmarking of a previous approach without rebuilding.
  *
  * @param name - The snapshot name to restore.
+ *
+ * @throws CliError if there is no snapshot of that name, if it has no source code, or if `src/` or
+ *   `dist/` have changes that are not committed.
+ * @throws Error if the metadata of the snapshot is not what is expected.
  */
 const restore = (name: string): void => {
   const directory = snapshotDirectory(name)
@@ -316,6 +324,8 @@ npm script shortcuts:
  * Throw a CLI usage error with a friendly message.
  *
  * @param message - The error message to display.
+ *
+ * @throws CliError always.
  */
 const fail = (message: string): never => {
   throw new CliError(message)

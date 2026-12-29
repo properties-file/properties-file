@@ -115,6 +115,8 @@ const resolveSnapshotBaseline = (snapshotName: string): ResolvedBaseline => {
  * @param version - The npm version string (e.g. "3.7.0").
  *
  * @returns The resolved baseline pointing to the published package's distribution directory.
+ *
+ * @throws Error if the package cannot be fetched from npm, or has no `dist/esm/` directory.
  */
 const resolvePublishedVersionBaseline = (version: string): ResolvedBaseline => {
   const packageDirectory = getPublishedPackageDirectory(version)
@@ -138,6 +140,9 @@ const resolvePublishedVersionBaseline = (version: string): ResolvedBaseline => {
  * Delegates to `published-packages/manage.ts` to determine the latest version and cache it.
  *
  * @returns The resolved baseline pointing to the latest published package's distribution directory.
+ *
+ * @throws Error if npm does not give the latest version, if the package cannot be fetched, or if
+ *   it has no `dist/esm/` directory.
  */
 const resolveLatestPublishedBaseline = (): ResolvedBaseline => {
   const latestVersion = getLatestPublishedVersion()

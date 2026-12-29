@@ -534,13 +534,13 @@ const readInlineFrom = (
     ) {
       const link = readInlineFrom(text, index + 1, isInBold, true, memo)
       REGEX_LINK_ADDRESS.lastIndex = link.end + 1
-      const address =
+      const linkAddress =
         link.closedBy === 'link' ? REGEX_LINK_ADDRESS.exec(text)?.groups?.url : undefined
       // A link says something: its text is not made of spaces only.
       const hasText = link.inlines.some(
         (inline) => inline.kind !== 'text' || inline.value.trim() !== ''
       )
-      const url = hasText ? address : undefined
+      const url = hasText ? linkAddress : undefined
       if (url === undefined) {
         // A bracket that opens no link is text.
         literal += '['

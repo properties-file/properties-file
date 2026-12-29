@@ -45,7 +45,9 @@ const serializedGolden = `${JSON.stringify(golden, null, 2).replaceAll(
   (character) =>
     character
       .split('')
-      .map((codeUnit) => String.raw`\u${codeUnit.charCodeAt(0).toString(16).padStart(4, '0')}`)
+      .map(
+        (codeUnit) => String.raw`\u${(codeUnit.codePointAt(0) ?? 0).toString(16).padStart(4, '0')}`
+      )
       .join('')
 )}\n`
 
