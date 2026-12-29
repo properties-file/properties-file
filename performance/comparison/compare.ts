@@ -360,7 +360,7 @@ const buildReport = async (
         : 0,
     nodeVersions:
       typeof nodeVersions === 'string'
-        ? nodeVersions.replaceAll(' ', '').replace(/(?:\.0)+$/, '')
+        ? nodeVersions.replaceAll(' ', '').replace(/(?:\.0)+$/u, '')
         : 'Not declared',
   }
 }

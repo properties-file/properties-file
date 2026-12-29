@@ -46,7 +46,7 @@ import { isNormalizedError, noThrow } from '../../utilities/no-throw'
  * slash-separated segments. Deliberately narrow — no `.`/`..` segments, no `*` patterns, no
  * trailing slash — because each key becomes a directory path at the package root.
  */
-const REGEX_STUB_SUBPATH = /^\.\/[a-z]+(?:\/[a-z]+)*$/
+const REGEX_STUB_SUBPATH = /^\.\/[a-z]+(?:\/[a-z]+)*$/u
 
 /** The one directory every package ships besides the stubs (the compiled output). */
 const DIST_DIRECTORY = 'dist'
@@ -238,7 +238,7 @@ const getSubpathStub = (subpath: string, entry: unknown): SubpathStub => {
  * package root, then into the build output (`../dist/cjs/editor/index.js`, or `../../dist/…`
  * for a nested stub).
  */
-const REGEX_STUB_TARGET = /^(?:\.\.\/)+dist\//
+const REGEX_STUB_TARGET = /^(?:\.\.\/)+dist\//u
 
 /**
  * Check whether a file has the shape of a stub this step generates: valid JSON for an object

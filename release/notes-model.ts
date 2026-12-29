@@ -129,7 +129,7 @@ const REGEX_MARKDOWN_SPACE = /[\t\n\f\r\p{Zs}]/u
  * by pairs, then the bracket that closes it.
  */
 const REGEX_LINK_ADDRESS =
-  /\((?<url>https?:\/\/(?:[^\s<>()[\]\\]|\((?:[^\s<>()[\]\\]|\([^\s<>()[\]\\]*\))*\))+)\)/iy
+  /\((?<url>https?:\/\/(?:[^\s<>()[\]\\]|\((?:[^\s<>()[\]\\]|\([^\s<>()[\]\\]*\))*\))+)\)/iuy
 
 /**
  * Matches an address written as it is, at a given place, or the start of one. GitHub makes a
@@ -138,34 +138,34 @@ const REGEX_LINK_ADDRESS =
  * to escape what follows would be part of the address, and escape nothing. None is ever
  * left as text: it is written as a link, which ends where it says.
  */
-const REGEX_ADDRESS = /(?:https?|ftp):\/\/[^\s<>[\]`]*/iy
+const REGEX_ADDRESS = /(?:https?|ftp):\/\/[^\s<>[\]`]*/iuy
 
 /**
  * Matches an address between angle brackets, at a given place: how one is written. It has
  * no backtick, like an address written as it is: code is the same wherever text is read.
  */
-const REGEX_BRACKETED_ADDRESS = /<(?<url>(?:https?|ftp):\/\/[^\s<>`]*)>/iy
+const REGEX_BRACKETED_ADDRESS = /<(?<url>(?:https?|ftp):\/\/[^\s<>`]*)>/iuy
 
 /**
  * Matches what starts with "www.", at a given place: GitHub makes a link of it in the same
  * way as of an address (see {@link REGEX_ADDRESS}).
  */
-const REGEX_WWW_ADDRESS = /www\.[^\s<>[\]`\\]*/iy
+const REGEX_WWW_ADDRESS = /www\.[^\s<>[\]`\\]*/iuy
 
 /** Matches a character written as HTML writes it, at the end of a text. */
-const REGEX_ENTITY_END = /&(?:#\d+|#x[\da-f]+|[a-z][\da-z]*);$/i
+const REGEX_ENTITY_END = /&(?:#\d+|#x[\da-f]+|[a-z][\da-z]*);$/iu
 
 /** Matches a character that ends a sentence or a clause after an address, not the address. */
-const REGEX_ADDRESS_ENDING = /^[!"'*,.:;?_~]$/
+const REGEX_ADDRESS_ENDING = /^[!"'*,.:;?_~]$/u
 
 /** Matches the characters that are always escaped in text: what Markdown, or GitHub, reads. */
-const REGEX_ESCAPED_CHARACTER = /[\\`*[\]<&|~$]/
+const REGEX_ESCAPED_CHARACTER = /[\\`*[\]<&|~$]/u
 
 /** Matches the characters that are escaped where they start a line. */
-const REGEX_ESCAPED_LINE_START = /[#>+=:-]/
+const REGEX_ESCAPED_LINE_START = /[#>+=:-]/u
 
 /** Matches the number of an ordered list item at the start of a line, before its mark. */
-const REGEX_ORDERED_MARKER = /^\d+(?=[.)])/
+const REGEX_ORDERED_MARKER = /^\d+(?=[.)])/u
 
 /**
  * The places where bold text, or the text of a link, is known not to open: those a reading
@@ -319,9 +319,9 @@ const findClosingBackticks = (text: string, start: number, length: number): numb
  * @returns What Markdown shows of it.
  */
 const cleanInlineCode = (code: string): string => {
-  const line = code.replaceAll(/[\t ]*\n[\t ]*/g, ' ')
+  const line = code.replaceAll(/[\t ]*\n[\t ]*/gu, ' ')
   // Only the ordinary space counts: a tab or a space of another kind is part of the code.
-  return line.startsWith(' ') && line.endsWith(' ') && /[^ ]/.test(line) ? line.slice(1, -1) : line
+  return line.startsWith(' ') && line.endsWith(' ') && /[^ ]/u.test(line) ? line.slice(1, -1) : line
 }
 
 /**
@@ -468,8 +468,8 @@ const readInlineFrom = (
       return finish(index, 'link')
     }
     // The text of a link has no link of its own: an address is text there.
-    const address = !isInLink && /[<fh]/i.test(character) ? readAddress(text, index) : undefined
-    const wwwAddress = !isInLink && /w/i.test(character) ? readWwwAddress(text, index) : undefined
+    const address = !isInLink && /[<fh]/iu.test(character) ? readAddress(text, index) : undefined
+    const wwwAddress = !isInLink && /w/iu.test(character) ? readWwwAddress(text, index) : undefined
     if (address !== undefined) {
       flushLiteral()
       inlines.push({ kind: 'url', value: address.url })
@@ -632,7 +632,7 @@ export const removeInlineCode = (text: string): string => {
   let index = 0
   const codes = collect(readInline(text))
   for (const { start, end } of codes) {
-    rest += text.slice(index, start) + text.slice(start, end).replaceAll(/[^\n]/g, '')
+    rest += text.slice(index, start) + text.slice(start, end).replaceAll(/[^\n]/gu, '')
     index = end
   }
   return rest + text.slice(index)
@@ -666,7 +666,7 @@ const collectText = (inlines: Inline[]): string =>
 /** What reads as Markdown in the text of release notes, with what is said of it. */
 const LOOKALIKES: { pattern: RegExp; describe: (found: string) => string }[] = [
   {
-    pattern: /\*\*/,
+    pattern: /\*\*/u,
     describe: () => 'two asterisks that open or close no bold text ("**"): they will show',
   },
   {
@@ -684,38 +684,38 @@ const LOOKALIKES: { pattern: RegExp; describe: (found: string) => string }[] = [
     describe: () =>
       'a link with a title ([text](address "title")): the notes have none, and it will show as text. Leave the title out',
   },
-  { pattern: /<!--/, describe: () => 'an HTML comment ("<!--"): it will show, as text' },
+  { pattern: /<!--/u, describe: () => 'an HTML comment ("<!--"): it will show, as text' },
   {
     pattern: /(?<![\p{L}\p{N}])<\/?[a-z][\w-]{0,50}(?:\s[^<>]{0,300})?\/?>/iu,
     describe: (found) => `an HTML tag (${found}): it will show, as text`,
   },
-  { pattern: /^>/, describe: () => 'a quote (">"): the notes have none, and the mark will show' },
+  { pattern: /^>/u, describe: () => 'a quote (">"): the notes have none, and the mark will show' },
   {
-    pattern: /^\[[ x]\]\s/i,
+    pattern: /^\[[ x]\]\s/iu,
     describe: (found) =>
       `a box to tick (${found.trim()}): the notes have none, and it will show as text`,
   },
   {
-    pattern: /&(?:#\d+|#x[\da-f]+|[a-z][\da-z]*);/i,
+    pattern: /&(?:#\d+|#x[\da-f]+|[a-z][\da-z]*);/iu,
     describe: (found) =>
       `a character written as HTML writes it (${found}): it will show as it is typed, write the character itself`,
   },
   {
-    pattern: /^\d+[.)](?=\s)/,
+    pattern: /^\d+[.)](?=\s)/u,
     describe: (found) =>
       `a number and a mark at the start of the line (${found}): the notes have no numbered list, and it is written as text`,
   },
   {
-    pattern: /!\[[^\]]{0,300}\]\(/,
+    pattern: /!\[[^\]]{0,300}\]\(/u,
     describe: () =>
       'an image ("![…](…)"): the notes have none, and it will show as text, with its address as a link',
   },
   {
-    pattern: /\[\^[^\]\s]{1,100}\]/,
+    pattern: /\[\^[^\]\s]{1,100}\]/u,
     describe: (found) => `a footnote (${found}): the notes have none, and it will show as text`,
   },
   {
-    pattern: /\[[^\]]{1,300}\]\[[^\]]{0,300}\]|^\[(?!\^)[^\]]{1,300}\]:/,
+    pattern: /\[[^\]]{1,300}\]\[[^\]]{0,300}\]|^\[(?!\^)[^\]]{1,300}\]:/u,
     describe: (found) =>
       `a link by reference (${found}): it will show as text. Write a link [text](https://…), and code in backticks`,
   },
@@ -730,11 +730,11 @@ const LOOKALIKES: { pattern: RegExp; describe: (found: string) => string }[] = [
       'a link whose address has a square bracket, a backslash or brackets three deep: it will show as text. Write such a character as an address has it ("%5B" for "[", "%5D" for "]")',
   },
   {
-    pattern: /~~\S[^~]{0,300}~~/,
+    pattern: /~~\S[^~]{0,300}~~/u,
     describe: (found) => `struck text (${found}): the notes have none, and the marks will show`,
   },
   {
-    pattern: /\\[!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~]/,
+    pattern: /\\[!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~]/u,
     describe: (found) => `a backslash (${found}): it will show, since nothing needs one`,
   },
 ]
@@ -773,7 +773,7 @@ export const findLookalikes = (lines: string[]): { offset: number; message: stri
  */
 const renderTextLine = (line: string, isAtLineStart: boolean): string => {
   // One space for each run of them, as prettier writes text.
-  const characters: string[] = line.replaceAll(/[\t ]+/g, ' ').match(/./gsu) ?? []
+  const characters: string[] = line.replaceAll(/[\t ]+/gu, ' ').match(/./gsu) ?? []
   // The number that would start an ordered list item: the mark after it is what is escaped.
   const markIndex = isAtLineStart ? (REGEX_ORDERED_MARKER.exec(line)?.[0].length ?? -1) : -1
   return characters
@@ -790,7 +790,7 @@ const renderTextLine = (line: string, isAtLineStart: boolean): string => {
         index === markIndex
       // A backslash before an asterisk or an underscore is written as the character it is,
       // by its number: prettier counts backslashes in its own way in front of those two.
-      if (character === '\\' && /[*_]/.test(characters.at(index + 1) ?? '')) {
+      if (character === '\\' && /[*_]/u.test(characters.at(index + 1) ?? '')) {
         return '&#92;'
       }
       return isEscaped ? `\\${character}` : character
@@ -821,7 +821,7 @@ const renderText = (text: string, isAtLineStart: boolean): string =>
  *   and a space on each side when it starts or ends with one.
  */
 const renderInlineCode = (code: string): string => {
-  const runLengths = new Set((code.match(/`+/g) ?? []).map((run) => run.length))
+  const runLengths = new Set((code.match(/`+/gu) ?? []).map((run) => run.length))
   let length = 1
   while (runLengths.has(length)) {
     length++
@@ -829,7 +829,7 @@ const renderInlineCode = (code: string): string => {
   const marks = '`'.repeat(length)
   // A space on each side, which Markdown takes out: where the code starts or ends with a
   // backtick, and where it has a space of its own on both sides.
-  const hasSpaces = code.startsWith(' ') && code.endsWith(' ') && /[^ ]/.test(code)
+  const hasSpaces = code.startsWith(' ') && code.endsWith(' ') && /[^ ]/u.test(code)
   const padding = hasSpaces || code.startsWith('`') || code.endsWith('`') ? ' ' : ''
   return `${marks}${padding}${code}${padding}${marks}`
 }
@@ -870,7 +870,7 @@ const renderInlines = (inlines: Inline[], isAtLineStart: boolean): string => {
       }
       case 'link': {
         // An address that has brackets is written between angle brackets, as prettier has it.
-        const address = /[()]/.test(inline.url) ? `<${inline.url}>` : inline.url
+        const address = /[()]/u.test(inline.url) ? `<${inline.url}>` : inline.url
         rendered += `[${renderInlines(inline.content, false)}](${address})`
         break
       }
@@ -900,7 +900,7 @@ type FormattedCodeBlock = {
 const renderCodeBlock = (block: Extract<Part, { kind: 'code' }>, indentation: string): string[] => {
   const longestRun = Math.max(
     0,
-    ...block.lines.flatMap((line) => (line.match(/`+/g) ?? []).map((run) => run.length))
+    ...block.lines.flatMap((line) => (line.match(/`+/gu) ?? []).map((run) => run.length))
   )
   const marks = '`'.repeat(Math.max(3, longestRun + 1))
   const paddedLines = new Set(block.paddedLines)
@@ -971,7 +971,7 @@ const renderItems = (items: Item[], indentation: string): string[] => {
  * its marks but the name of a language: a line of text that starts with inline code has other
  * backticks.
  */
-const REGEX_WRITTEN_CODE_OPENING = /^(?<indentation> *)(?<marks>`{3,})[^`]*$/
+const REGEX_WRITTEN_CODE_OPENING = /^(?<indentation> *)(?<marks>`{3,})[^`]*$/u
 
 /**
  * Check whether a line of what this module wrote is in a code block.
@@ -1090,7 +1090,7 @@ export const renderNotes = (notes: Notes): string =>
         ...(section.title === ''
           ? []
           : [
-              `### ${renderInlines(readInline(section.title), false).replace(/(?<=^|[\t ])#+$/, (marks) => marks.replaceAll('#', String.raw`\#`))}`,
+              `### ${renderInlines(readInline(section.title), false).replace(/(?<=^|[\t ])#+$/u, (marks) => marks.replaceAll('#', String.raw`\#`))}`,
               '',
             ]),
         ...renderItems(section.items, ''),

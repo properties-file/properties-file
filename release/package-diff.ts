@@ -164,14 +164,14 @@ export const readPackageArchive = (archive: Buffer): PackageFiles => {
     if (type === 'x') {
       // An extended header: records of the form `<length> <key>=<value>`, of which only the
       // path of the next entry matters here (when it does not fit in the entry's own header).
-      extendedPath = /^\d+ path=(?<path>.+)$/m.exec(content.toString('utf8'))?.groups?.path
+      extendedPath = /^\d+ path=(?<path>.+)$/mu.exec(content.toString('utf8'))?.groups?.path
     } else {
       // A regular file ('0', or nothing in the oldest form of the format).
       if (type === '0' || type === '') {
         const prefix = readField(345, 155)
         const name = readField(0, 100)
         const entryPath = extendedPath ?? (prefix === '' ? name : `${prefix}/${name}`)
-        files.set(entryPath.replace(/^[^/]+\//, ''), content)
+        files.set(entryPath.replace(/^[^/]+\//u, ''), content)
       }
       extendedPath = undefined
     }

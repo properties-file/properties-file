@@ -23,14 +23,14 @@ import {
 import { verifyEs5Output } from './verify-es5-output'
 
 /** Matches ESM/CJS build files (`.js` and `.d.ts`). */
-const REGEX_ESM_BUILD_FILES = /\.(?:d\.ts|js)$/
+const REGEX_ESM_BUILD_FILES = /\.(?:d\.ts|js)$/u
 
 /** Matches JavaScript files (`.js`). */
-const REGEX_JS_FILES = /\.js$/
+const REGEX_JS_FILES = /\.js$/u
 
 /** Matches import/require paths without file extensions that need ESM extensions added. */
 const REGEX_EXTENSIONLESS_IMPORTS =
-  /(?<importClause>from\s*|import\s*)(?<quote>["'])(?<modulePath>(?!.*\.(?:js|ts))(?:\.|\.?\.\/.*?)\.?)\k<quote>/g
+  /(?<importClause>from\s*|import\s*)(?<quote>["'])(?<modulePath>(?!.*\.(?:js|ts))(?:\.|\.?\.\/.*?)\.?)\k<quote>/gu
 
 /**
  * +-----------------------------------------------------------------+

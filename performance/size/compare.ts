@@ -384,14 +384,14 @@ const updateReadmeBadge = (results: SizeResult[]): void => {
   const newBadge = `![Package Size](https://img.shields.io/badge/min%2Bgzip-${sizeLabel}-brightgreen)`
 
   const readme = readFileSync(readmePath, 'utf8')
-  const badgePattern = /\[!\[Package Size\]\(.*?\)\]\(.*?\)|!\[Package Size\]\(.*?\)/
+  const badgePattern = /\[!\[Package Size\]\(.*?\)\]\(.*?\)|!\[Package Size\]\(.*?\)/u
   if (!badgePattern.test(readme)) {
     console.log('Warning: Package Size badge not found in README.md, skipping update.')
     return
   }
 
   const sizeText = formatBytes(sizeResultForGetProperties.gzipped)
-  const inlinePattern = /`getProperties` is only [\d.]+ (?:kB|B) min\+gzip/
+  const inlinePattern = /`getProperties` is only [\d.]+ (?:kB|B) min\+gzip/u
   const updatedReadme = readme
     .replace(badgePattern, () => newBadge)
     .replace(inlinePattern, () => `\`getProperties\` is only ${sizeText} min+gzip`)

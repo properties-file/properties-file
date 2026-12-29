@@ -67,7 +67,7 @@ const expectRefusal = (text: string, expectedMessageParts: string[]): void => {
   const message = result.message
   // Every refusal message carries the file:line diagnostic contract: location, offending code,
   // and a suggested fix.
-  expect(message).toMatch(/input\.ts:\d+/)
+  expect(message).toMatch(/input\.ts:\d+/u)
   expect(message).toContain('Fix:')
   for (const part of expectedMessageParts) {
     expect(message).toContain(part)
@@ -987,11 +987,11 @@ describe('downlevel emitted helpers - runtime equivalence with the native method
 
   it('downlevelReplaceAllRegExp matches native replaceAll for a global RegExp (string and function forms)', () => {
     const helper = compileHelper('downlevelReplaceAllRegExp', isReplaceAllRegExpHelper)
-    expect(helper('a-b-c', /-/g, 'X')).toBe('a-b-c'.replaceAll('-', 'X'))
+    expect(helper('a-b-c', /-/gu, 'X')).toBe('a-b-c'.replaceAll('-', 'X'))
     // Comparing the helper's regex-replacer forwarding against native replaceAll is the point of
     // this test; the native side uses an equivalent string search (`.` has no regex-special
     // meaning to escape here) to avoid re-triggering the catalog's own regex-preference rule.
-    expect(helper('a.b.c', /\./g, upperCaseReplacer)).toBe(
+    expect(helper('a.b.c', /\./gu, upperCaseReplacer)).toBe(
       'a.b.c'.replaceAll('.', upperCaseReplacer) // eslint-disable-line unicorn/no-unsafe-string-replacement
     )
   })
@@ -1001,7 +1001,7 @@ describe('downlevel emitted helpers - runtime equivalence with the native method
     // The helper is compiled and executed in a separate `vm` realm (see `compileHelper`), so the
     // thrown error is an instance of *that* realm's `TypeError`, not this file's — compare by
     // `.name` rather than `instanceof`.
-    const result = noThrow(() => helper('a-b', /-/, 'X'))
+    const result = noThrow(() => helper('a-b', /-/u, 'X'))
     if (!isNormalizedError(result) || !hasErrorName(result.originalValue)) {
       throw new Error(
         'Expected downlevelReplaceAllRegExp to throw an error-shaped value for a non-global RegExp.'
@@ -1642,20 +1642,20 @@ describe('downlevel catalog - coverage meta-guard', () => {
   const ownSource = readFileSync(__filename, 'utf8')
   // Whitespace-normalized view, so formatting (a wrapped call, a re-indented title) never
   // defeats a match.
-  const normalizedSource = ownSource.replaceAll(/\s+/g, '')
+  const normalizedSource = ownSource.replaceAll(/\s+/gu, '')
 
   it('every catalog rule family has a matching describe block in this file', () => {
     // A describe title may cover several families at once (e.g. "#13/#14"), so collect every
     // family number appearing in any "downlevel catalog ..." title.
     const coveredFamilies = new Set(
       ownSource
-        .matchAll(/downlevel catalog ([^']*)/g)
+        .matchAll(/downlevel catalog ([^']*)/gu)
         .flatMap((titleMatch) =>
-          titleMatch[1].matchAll(/#(\d+)/g).map((numberMatch) => numberMatch[1])
+          titleMatch[1].matchAll(/#(\d+)/gu).map((numberMatch) => numberMatch[1])
         )
     )
     const missingFamilies = CATALOG_RULES.map((rule) => rule.id)
-      .map((id) => /^#(?<familyNumber>\d+) /.exec(id)?.groups?.familyNumber)
+      .map((id) => /^#(?<familyNumber>\d+) /u.exec(id)?.groups?.familyNumber)
       .filter((familyNumber): familyNumber is string => familyNumber !== undefined)
       .filter((familyNumber, index, families) => families.indexOf(familyNumber) === index)
       .filter((familyNumber) => !coveredFamilies.has(familyNumber))
@@ -1758,7 +1758,7 @@ describe('ES5 output gate (verify-es5-output)', () => {
       writeFileSync(path.join(directory, 'probe.js'), content)
     }, sourceType)
     const lineNumbers = reportLines.map((reportLine) =>
-      Number(/probe\.js:(\d+):\d+ /.exec(reportLine)?.[1])
+      Number(/probe\.js:(\d+):\d+ /u.exec(reportLine)?.[1])
     )
     return { verdict, lineNumbers: lineNumbers.toSorted((left, right) => left - right) }
   }
@@ -2003,7 +2003,7 @@ describe('ES5 output gate (verify-es5-output)', () => {
         )
       }, sourceType)
 
-      expect(verdict).toMatch(/contains \d+ post-ES5 construct\(s\)/)
+      expect(verdict).toMatch(/contains \d+ post-ES5 construct\(s\)/u)
       for (const lineNumber of [1, 2]) {
         const lineReports = reportLines.filter((reportLine) =>
           reportLine.includes(`index.js:${lineNumber}:`)

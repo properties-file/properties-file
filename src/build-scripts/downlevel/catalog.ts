@@ -514,7 +514,7 @@ const CATALOG_RULE_PARSE_FLOAT = createNumberStaticMethodRule('#7 Number.parseFl
  *
  * @returns The text with spec-normalized line terminators.
  */
-const normalizeTemplateRawText = (rawText: string): string => rawText.replaceAll(/\r\n?/g, '\n')
+const normalizeTemplateRawText = (rawText: string): string => rawText.replaceAll(/\r\n?/gu, '\n')
 
 const CATALOG_RULE_STRING_RAW: CatalogRule = {
   id: '#8 String.raw',

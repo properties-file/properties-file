@@ -593,7 +593,7 @@ describe('format() with normalization options', () => {
     const result = new Properties(String.raw`key = abc\u0041def`).format({
       wrapValuesAt: 6,
     })
-    expect(result).not.toMatch(/\\u\d{0,3}\\\n/)
+    expect(result).not.toMatch(/\\u\d{0,3}\\\n/u)
     expect(new Properties(result).toObject()).toStrictEqual({ key: 'abcAdef' })
   })
 

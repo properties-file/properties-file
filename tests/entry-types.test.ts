@@ -166,7 +166,7 @@ const createPackage = (options: PackageOptions = {}): string => {
       if (filePath === 'ambient.d.ts') {
         continue
       }
-      writePackageFile(packageRootPath, `dist/${build}/${filePath.replace(/\.d\.ts$/, '.js')}`, '')
+      writePackageFile(packageRootPath, `dist/${build}/${filePath.replace(/\.d\.ts$/u, '.js')}`, '')
     }
   }
   writePackageFile(packageRootPath, 'dist/cjs/package.json', '{ "type": "commonjs" }')

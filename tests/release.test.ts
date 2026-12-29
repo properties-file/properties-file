@@ -103,7 +103,7 @@ jest.spyOn(os, 'tmpdir').mockReturnValue(TEMPORARY_ROOT)
 const ENVIRONMENT = {
   ...Object.fromEntries(
     Object.entries(process.env).filter(
-      ([name]) => !name.startsWith('GIT_') && !/^npm_config_(?:confirm|dry_?run)$/.test(name)
+      ([name]) => !name.startsWith('GIT_') && !/^npm_config_(?:confirm|dry_?run)$/u.test(name)
     )
   ),
   GIT_CONFIG_GLOBAL: '/dev/null',
@@ -438,7 +438,7 @@ describe('release notes', () => {
     for (const title of [`a${' '.repeat(50_000)}x`, `a ${'#'.repeat(50_000)}x`]) {
       const start = Date.now()
 
-      expect(writeNotes(`### ${title}\n\n- x`)).toMatch(/^### a/)
+      expect(writeNotes(`### ${title}\n\n- x`)).toMatch(/^### a/u)
       expect(Date.now() - start).toBeLessThan(4000)
     }
   })
@@ -815,7 +815,7 @@ describe('release notes', () => {
             notes: '### Bug Fixes\n\n- A line of the notes that is longer than forty characters.',
           })
         ).toThrow(
-          /^🚨 prettier would not leave the entry of this release as it is written in CHANGELOG\.md \(line \d+ of the file\)\.\n {3}The release writes: - A line of the notes that is longer than forty characters\.\n {3}prettier writes: {4}- A line of the notes that is longer\n {3}The release writes its entry as prettier does, so this is not expected\. Write that line of the notes more plainly, and report it with the line\.$/
+          /^🚨 prettier would not leave the entry of this release as it is written in CHANGELOG\.md \(line \d+ of the file\)\.\n {3}The release writes: - A line of the notes that is longer than forty characters\.\n {3}prettier writes: {4}- A line of the notes that is longer\n {3}The release writes its entry as prettier does, so this is not expected\. Write that line of the notes more plainly, and report it with the line\.$/u
         )
       }
 
@@ -856,7 +856,7 @@ describe('release notes', () => {
             notes: '### Bug Fixes\n\n- One:\n\n  ```grow\n  code\n  ```',
           })
         ).toThrow(
-          /^🚨 prettier would not leave the entry of this release as it is written in CHANGELOG\.md \(line \d+ of the file\)\.\n {3}The release writes: {3}code!\n {3}prettier writes: {6}code!!\n {3}That line is in a code block\. The release takes the code of a block as prettier formats it, and here prettier would change that code again\. Leave out the name of the language after the marks that open the block, so that prettier leaves its code alone, or write that code another way, and report it with the line\.$/
+          /^🚨 prettier would not leave the entry of this release as it is written in CHANGELOG\.md \(line \d+ of the file\)\.\n {3}The release writes: {3}code!\n {3}prettier writes: {6}code!!\n {3}That line is in a code block\. The release takes the code of a block as prettier formats it, and here prettier would change that code again\. Leave out the name of the language after the marks that open the block, so that prettier leaves its code alone, or write that code another way, and report it with the line\.$/u
         )
       }
 
@@ -867,7 +867,7 @@ describe('release notes', () => {
           notes: '### Bug Fixes\n\n- One:\n\n  ```rise\n  code\n  ```',
         })
       ).toThrow(
-        /\n {3}The release writes: {3}```\n {3}prettier writes: {6}more\n {3}That line is in a code block\. /
+        /\n {3}The release writes: {3}```\n {3}prettier writes: {6}more\n {3}That line is in a code block\. /u
       )
 
       expect(getState(repository)).toStrictEqual(stateBeforeCode)
@@ -2003,7 +2003,7 @@ describe('release', () => {
     const stateBefore = getState(repository)
 
     expect(() => releaseIn(repository, 'patch')).toThrow(
-      /^🚨 cannot release:\n {3}- the remote "origin" has several push URLs, a release needs one$/
+      /^🚨 cannot release:\n {3}- the remote "origin" has several push URLs, a release needs one$/u
     )
     expect(getState(repository)).toStrictEqual(stateBefore)
   })
@@ -2193,7 +2193,7 @@ describe('release', () => {
       const stateBefore = getState(repository)
 
       expect(() => releaseIn(repository, 'patch')).toThrow(
-        /`npx --no-install prettier --write CHANGELOG\.md` failed[\s\S]*CHANGELOG\.md, package\.json, package-lock\.json were restored, nothing was committed\./
+        /`npx --no-install prettier --write CHANGELOG\.md` failed[\s\S]*CHANGELOG\.md, package\.json, package-lock\.json were restored, nothing was committed\./u
       )
       expect(getState(repository)).toStrictEqual(stateBefore)
     },
@@ -2209,7 +2209,7 @@ describe('release', () => {
       writeScript(repository.hooksPath, 'prepare-commit-msg', 'exit 1')
 
       expect(() => releaseIn(repository, 'patch')).toThrow(
-        /`git commit --no-verify --message "🔖 release v1\.2\.4"` failed[\s\S]*CHANGELOG\.md, package\.json, package-lock\.json were restored, nothing was committed\./
+        /`git commit --no-verify --message "🔖 release v1\.2\.4"` failed[\s\S]*CHANGELOG\.md, package\.json, package-lock\.json were restored, nothing was committed\./u
       )
       expect(getState(repository)).toStrictEqual(stateBefore)
     },
@@ -2343,7 +2343,7 @@ describe('release brief', () => {
       expect(report).not.toContain('node_modules')
       // Both packages are kept where the brief says, to look at a difference.
       const keptPath =
-        /\nBoth packages are in (?<path>\S+) \(a temporary directory\)/.exec(report)?.groups
+        /\nBoth packages are in (?<path>\S+) \(a temporary directory\)/u.exec(report)?.groups
           ?.path ?? ''
 
       // It is in the temporary directory, which for these tests is their own.
@@ -2675,7 +2675,7 @@ describe('release command', () => {
       expect(result.errors).toBe('')
       expect(result.status).toBe(0)
       expect(result.output).toMatch(
-        /^📦 Releasing 1\.2\.3 → 1\.2\.4 \(dry run: nothing is changed\)\n[\s\S]+### Bug Fixes\n\n- Keep a `__proto__` key\.\n[\s\S]+To release: the same command with --confirm after the version\. The maintainer will then have to approve the version on npm\.\n$/
+        /^📦 Releasing 1\.2\.3 → 1\.2\.4 \(dry run: nothing is changed\)\n[\s\S]+### Bug Fixes\n\n- Keep a `__proto__` key\.\n[\s\S]+To release: the same command with --confirm after the version\. The maintainer will then have to approve the version on npm\.\n$/u
       )
       expect(getState(repository)).toStrictEqual(stateBefore)
     },
@@ -2690,7 +2690,7 @@ describe('release command', () => {
 
       expect(result.status).toBe(0)
       expect(result.output).toMatch(
-        /^⚠️ {2}npm kept --confirm for itself: write it after the `--` that separates the arguments of the script from those of npm\.\n📦 Releasing 1\.2\.3 → 1\.2\.4 \(dry run/
+        /^⚠️ {2}npm kept --confirm for itself: write it after the `--` that separates the arguments of the script from those of npm\.\n📦 Releasing 1\.2\.3 → 1\.2\.4 \(dry run/u
       )
     },
     COMMAND_TIMEOUT
@@ -2766,7 +2766,7 @@ describe('release command', () => {
 
       expect(result.errors).toBe('')
       expect(result.status).toBe(0)
-      expect(result.output).toMatch(/^# Release brief: scratch, currently at 1\.2\.3\n/)
+      expect(result.output).toMatch(/^# Release brief: scratch, currently at 1\.2\.3\n/u)
       expect(result.output).toContain(
         'scratch@1.2.3 could not be fetched, so the package was not compared with it'
       )
@@ -3504,7 +3504,7 @@ describe('release notes rules of a repository', () => {
       rules.example.indexOf('- '),
       rules.example.indexOf('\n\n### Performance')
     )
-    const unwrappedNotes = `### Bug Fixes\n\n${exampleItem.replaceAll(/\s+/g, ' ')}`
+    const unwrappedNotes = `### Bug Fixes\n\n${exampleItem.replaceAll(/\s+/gu, ' ')}`
     const copyProblems = findNotesProblems(unwrappedNotes, rules, PATCH_RELEASE)
 
     expect(exampleItem).toContain('\n')
@@ -3582,7 +3582,7 @@ describe('release notes rules of a repository', () => {
     const forbiddenIn = (lines: string[]): string[] =>
       findNotesProblems(['### Bug Fixes', '', ...lines].join('\n'), rules, PATCH_RELEASE).map(
         (problem) =>
-          `${String(problem.lineNumber)}: ${/ Here: (?<found>".*")\.$/.exec(problem.message)?.groups?.found ?? problem.message.slice(0, 28)}`
+          `${String(problem.lineNumber)}: ${/ Here: (?<found>".*")\.$/u.exec(problem.message)?.groups?.found ?? problem.message.slice(0, 28)}`
       )
 
     // Code that starts on a line and ends on the next is code on both.
@@ -3714,7 +3714,7 @@ describe('release notes rules of a repository', () => {
             notes: '### Fixes\n\n* Fix #42.\n- Shown:\n\n    ```js\n  x()\n    ```',
           })
         ).toThrow(
-          /^🚨 the release notes are not in the form a release reads, or do not follow the rules of release\.config\.json \(3 places to correct\):\n\n {3}1\. line 1: ### Fixes\n[^\n]+\n {3}2\. line 3: \* Fix #42\.\n {6}No issue number\. Here: "#42"\.\n[^\n]+\n {3}3\. line 7: {3}x\(\)\n {6}This line is in a code block, but indented less than the line that opens the block\./
+          /^🚨 the release notes are not in the form a release reads, or do not follow the rules of release\.config\.json \(3 places to correct\):\n\n {3}1\. line 1: ### Fixes\n[^\n]+\n {3}2\. line 3: \* Fix #42\.\n {6}No issue number\. Here: "#42"\.\n[^\n]+\n {3}3\. line 7: {3}x\(\)\n {6}This line is in a code block, but indented less than the line that opens the block\./u
         )
         expect(() =>
           releaseIn(repository, 'patch', { isDryRun, notes: '### Bug Fixes\n\n- One:\n\n  ```' })

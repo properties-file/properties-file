@@ -47,41 +47,41 @@ const QUOTED_LINE_LENGTH = 120
  * Matches a line Markdown reads as a heading, at the beginning of the line or after up to three
  * spaces, capturing its indentation, its level marker and its title.
  */
-const REGEX_HEADING = /^(?<indentation> {0,3})(?<marker>#{1,6})(?:\s+(?<title>\S.*)?)?$/
+const REGEX_HEADING = /^(?<indentation> {0,3})(?<marker>#{1,6})(?:\s+(?<title>\S.*)?)?$/u
 
 /** Matches a line written as a heading without the space Markdown needs after the marker. */
-const REGEX_HEADING_WITHOUT_SPACE = /^#{1,6}[A-Z]/i
+const REGEX_HEADING_WITHOUT_SPACE = /^#{1,6}[A-Z]/iu
 
 /**
  * Matches a line that makes a heading of the line above it, or draws a rule: the marks of a
  * rule can have spaces between them, which makes one of "- ---" too.
  */
-const REGEX_UNDERLINE = /^\s*(?:=+\s*|-{2}\s*|(?:-[\t ]*){3,}|(?:\*[\t ]*){3,}|(?:_[\t ]*){3,})$/
+const REGEX_UNDERLINE = /^\s*(?:=+\s*|-{2}\s*|(?:-[\t ]*){3,}|(?:\*[\t ]*){3,}|(?:_[\t ]*){3,})$/u
 
 /** Matches the line that opens a code block, capturing its marks and what follows them. */
-const REGEX_CODE_OPENING = /^(?<marks>`{3,}|~{3,})(?<language>(?:[^`~][^`]*)?)$/
+const REGEX_CODE_OPENING = /^(?<marks>`{3,}|~{3,})(?<language>(?:[^`~][^`]*)?)$/u
 
 /** Matches the name of the language of a code block: one word, or nothing. */
-const REGEX_CODE_LANGUAGE = /^[\w#+.-]*$/
+const REGEX_CODE_LANGUAGE = /^[\w#+.-]*$/u
 
 /** Matches the line that closes a code block: marks alone. */
-const REGEX_CODE_CLOSING = /^(?:`{3,}|~{3,})$/
+const REGEX_CODE_CLOSING = /^(?:`{3,}|~{3,})$/u
 
 /** Matches a line that would make a table of the lines around it: `| --- | :-: |`. */
-const REGEX_TABLE_LINE = /^(?=.*-)(?=.*[|:])[\t |:-]+$/
+const REGEX_TABLE_LINE = /^(?=.*-)(?=.*[|:])[\t |:-]+$/u
 
 /** Matches a title that is a version and nothing else, with or without its date. */
-const REGEX_VERSION_ONLY = /^\[?v?\d+\.\d+\.\d[\w.+-]*\]?(?:\s*\([^()]*\))?$/i
+const REGEX_VERSION_ONLY = /^\[?v?\d+\.\d+\.\d[\w.+-]*\]?(?:\s*\([^()]*\))?$/iu
 
 /** Matches a character written as HTML writes it: an entity, by name or by number. */
-const REGEX_ENTITY = /&(?:#\d+|#x[\da-f]+|[a-z][\da-z]*);/i
+const REGEX_ENTITY = /&(?:#\d+|#x[\da-f]+|[a-z][\da-z]*);/iu
 
 /** Notes in the expected form, for a repository that has no rules of its own. */
 const FREE_FORM_EXAMPLE =
   '### Bug Fixes\n\n- **Short name of the fix.** What was wrong, and what happens now.\n'
 
 /** Matches a character a heading can end with that is not part of its title. */
-const REGEX_HEADING_ENDING = /^[\s:.]$/
+const REGEX_HEADING_ENDING = /^[\s:.]$/u
 
 /**
  * Take off a text the characters of a kind it ends with, one at a time: a pattern that looks
@@ -109,24 +109,24 @@ const removeEnding = (text: string, ending: RegExp): string => {
  * @returns The title without its closing marks, or as it is when it has none.
  */
 const removeHeadingClosing = (title: string): string => {
-  const withoutSpaces = removeEnding(title, /^[\t ]$/)
-  const withoutMarks = removeEnding(withoutSpaces, /^#$/)
-  const text = removeEnding(withoutMarks, /^[\t ]$/)
+  const withoutSpaces = removeEnding(title, /^[\t ]$/u)
+  const withoutMarks = removeEnding(withoutSpaces, /^#$/u)
+  const text = removeEnding(withoutMarks, /^[\t ]$/u)
   return withoutMarks === withoutSpaces || text === withoutMarks ? title : text
 }
 
 /** Matches the title of a heading that is a version, as the heading of an entry is. */
-const REGEX_VERSION_TITLE = /^(?:(?:release|version)\s+)?\[?v?\d+\.\d+\.\d+/
+const REGEX_VERSION_TITLE = /^(?:(?:release|version)\s+)?\[?v?\d+\.\d+\.\d+/u
 
 /** Matches a line that starts a list item with another marker than `- `. */
-const REGEX_OTHER_LIST_MARKER = /^(?:[*+]|\d+[.)])\s/
+const REGEX_OTHER_LIST_MARKER = /^(?:[*+]|\d+[.)])\s/u
 
 /** Matches an item that was left as a placeholder instead of being written. */
 const REGEX_PLACEHOLDER =
-  /^(?:(?:…|\.{3})\.?$|(?:todo|tbd|wip|xxx|none|n\/a|-+)[\s.]*$|(?:todo|tbd):|\[[^\]]*\]$)/i
+  /^(?:(?:…|\.{3})\.?$|(?:todo|tbd|wip|xxx|none|n\/a|-+)[\s.]*$|(?:todo|tbd):|\[[^\]]*\]$)/iu
 
 /** Matches the marks of emphasis and of inline code, which a placeholder can be wrapped in. */
-const REGEX_EMPHASIS = /[*_`]/g
+const REGEX_EMPHASIS = /[*_`]/gu
 
 /** Something the notes must not contain. */
 type ForbiddenPattern = {
@@ -227,7 +227,7 @@ export const getReleaseLevel = (currentVersion: string, version: string): Releas
  * @throws If the pattern or its flags are not those of a regular expression.
  */
 const compileForbiddenPattern = (forbidden: ForbiddenPattern): RegExp =>
-  new RegExp(forbidden.pattern, (forbidden.flags ?? '').replaceAll(/[gy]/g, ''))
+  new RegExp(forbidden.pattern, (forbidden.flags ?? '').replaceAll(/[gy]/gu, ''))
 
 /**
  * Put a text on one line, with single spaces: how two texts are compared whatever their
@@ -237,7 +237,7 @@ const compileForbiddenPattern = (forbidden: ForbiddenPattern): RegExp =>
  *
  * @returns The text without spaces around it, and with one space for each run of them.
  */
-const collapseSpaces = (text: string): string => text.trim().replaceAll(/\s+/g, ' ')
+const collapseSpaces = (text: string): string => text.trim().replaceAll(/\s+/gu, ' ')
 
 /**
  * Find a control character in a line: one that does not show and is not a tab.
@@ -270,7 +270,7 @@ const findControlCharacter = (line: string): string | undefined => {
  * @returns The line, with spaces for the tabs it starts with.
  */
 const expandIndentation = (line: string): string => {
-  const indentation = /^[\t ]*/.exec(line)?.[0] ?? ''
+  const indentation = /^[\t ]*/u.exec(line)?.[0] ?? ''
   let width = 0
   for (const character of indentation) {
     width += character === '\t' ? 4 - (width % 4) : 1
@@ -289,7 +289,7 @@ const readFreeFormRules = (lines: string[]): NotesRules => ({
   sections: [
     ...new Set(
       lines.flatMap((line) => {
-        const title = /^###\s+(?<title>\S.*)$/.exec(line)?.groups?.title
+        const title = /^###\s+(?<title>\S.*)$/u.exec(line)?.groups?.title
         // A title says something: one made of marks only would be none once written.
         // A version alone is no title either: it is the heading of the entry, which is not
         // given.
@@ -343,10 +343,10 @@ export const readNotes = (
   // Each one whole, on one line: a copy can be wrapped in another way.
   const exampleItems = [rules.example, rules.majorExample ?? ''].flatMap((example) =>
     example
-      .split(/\n(?=- )/)
+      .split(/\n(?=- )/u)
       .filter((item) => item.startsWith('- '))
       // An item ends before the next line that is not indented.
-      .map((item) => collapseSpaces(item.split(/\n(?=\S)/, 1)[0]))
+      .map((item) => collapseSpaces(item.split(/\n(?=\S)/u, 1)[0]))
   )
 
   // The section the current line is in: whether its heading is one the rules allow, the line
@@ -568,7 +568,7 @@ export const readNotes = (
     // The section the heading was most likely meant for, when it only differs from its title
     // by its case, its marker or what it ends with.
     const writtenTitle = removeEnding(
-      (heading === undefined ? line.replace(/^#+/, '') : title).trim(),
+      (heading === undefined ? line.replace(/^#+/u, '') : title).trim(),
       REGEX_HEADING_ENDING
     )
       // Without the sign some tools put before a title.
@@ -636,7 +636,7 @@ export const readNotes = (
     )
     const count = followingLines
       .slice(0, headingIndex === -1 ? undefined : headingIndex)
-      .filter((line) => !/^[\t ]*$/.test(line)).length
+      .filter((line) => !/^[\t ]*$/u.test(line)).length
     if (count === 0) {
       return ' is'
     }
@@ -825,7 +825,7 @@ export const readNotes = (
         'This line is a rule, or would make a heading of the line above it. Neither is used ' +
           `in the notes: remove it. The only headings are ${headingList}.`
       )
-    } else if (/^-(?:\s|$)/.test(line)) {
+    } else if (/^-(?:\s|$)/u.test(line)) {
       startItem(items, 0, lineNumber, line, line.slice(1).trim())
     } else if (REGEX_OTHER_LIST_MARKER.test(line)) {
       addFormProblem(
@@ -851,7 +851,7 @@ export const readNotes = (
             'its heading, if the section has nothing else).'
         )
       }
-    } else if (/^\[[^\]]+\]:/.test(line)) {
+    } else if (/^\[[^\]]+\]:/u.test(line)) {
       addFormProblem(
         lineNumber,
         line,
@@ -859,7 +859,7 @@ export const readNotes = (
           'is used, and the notes have neither. Write a link where it is used, ' +
           '[text](https://…), and what a footnote says in the item itself.'
       )
-    } else if (REGEX_TABLE_LINE.test(line) || /^\|.*\|\s*$/.test(line)) {
+    } else if (REGEX_TABLE_LINE.test(line) || /^\|.*\|\s*$/u.test(line)) {
       addFormProblem(
         lineNumber,
         line,
@@ -896,7 +896,7 @@ export const readNotes = (
     const opening = REGEX_CODE_OPENING.exec(content)?.groups
     if (opening !== undefined) {
       startCodeBlock(findHolder(indentation), indentation, lineNumber, line, opening)
-    } else if (/^-(?:\s|$)/.test(content)) {
+    } else if (/^-(?:\s|$)/u.test(content)) {
       // An item under another one: the items that are indented as much or more are closed.
       while (openItems.length > 1 && (openItems.at(-1)?.indentation ?? 0) >= indentation) {
         openItems.pop()
@@ -915,7 +915,7 @@ export const readNotes = (
       }
       const lastPart = parent.item.parts.at(-1)
       // Right under text that does not end a sentence, the line may be the rest of it.
-      if (openText?.item === parent.item && !/[!.:;?]$/.test(openText.lines.at(-1) ?? '')) {
+      if (openText?.item === parent.item && !/[!.:;?]$/u.test(openText.lines.at(-1) ?? '')) {
         notices.push({
           lineNumber,
           line,
@@ -929,7 +929,7 @@ export const readNotes = (
         parent.item.parts.push({ kind: 'list', items: siblings })
       }
       startItem(siblings, indentation, lineNumber, line, content.slice(1).trim())
-    } else if (/^[*+]\s/.test(content)) {
+    } else if (/^[*+]\s/u.test(content)) {
       addFormProblem(
         lineNumber,
         line,
@@ -1163,7 +1163,7 @@ export const readNotes = (
         continue
       }
       // The line that has the address: one that starts with "www." is held with "https://".
-      const written = [address, address.replace(/^https:\/\//, '')]
+      const written = [address, address.replace(/^https:\/\//u, '')]
       const offset = part.lines.findIndex((partLine) =>
         written.some((form) => partLine.includes(form))
       )
@@ -1537,7 +1537,7 @@ const readExampleProperty = (
         'when notes do not follow them'
     )
   }
-  return value.replaceAll(/\r\n?/g, '\n')
+  return value.replaceAll(/\r\n?/gu, '\n')
 }
 
 /**
