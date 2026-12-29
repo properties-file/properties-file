@@ -85,7 +85,7 @@ export type Scenario =
 // suite (e.g. `tests/reader.test.ts`) — both `tsx` (via the npm scripts) and Jest
 // run with the repository root as their working directory.
 const fixture = readFileSync('assets/tests/test-all.properties', 'utf8').replaceAll(
-  /\r\n|\r/g,
+  /\r\n|\r/gu,
   '\n'
 )
 const fixtureWithBom = `\u{FEFF}${fixture}`

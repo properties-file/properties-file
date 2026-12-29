@@ -27,7 +27,7 @@ const MINIMUM_DAYS = 7
  *
  * @returns What npm reads.
  */
-const unquote = (text: string): string => text.trim().replace(/^(["'])(.*)\1$/, '$2')
+const unquote = (text: string): string => text.trim().replace(/^(["'])(.*)\1$/u, '$2')
 
 /**
  * Read the settings of an `.npmrc` file, as npm does: a name can be written in quotes, and a
@@ -57,7 +57,7 @@ const settingsOf = (content: string): { name: string; value: string }[] =>
  *
  * @returns The name in lower case, without what separates its words.
  */
-const spellingOf = (name: string): string => name.toLowerCase().replaceAll(/[-_.\s]/g, '')
+const spellingOf = (name: string): string => name.toLowerCase().replaceAll(/[-_.\s]/gu, '')
 
 /**
  * Read the `cooldown` of each entry of a `dependabot.yml` file, as prettier formats it.
@@ -69,22 +69,22 @@ const spellingOf = (name: string): string => name.toLowerCase().replaceAll(/[-_.
  */
 const cooldownsOf = (content: string): { ecosystem: string; cooldown: string[] }[] =>
   content
-    .split(/^(?= {2}- )/m)
+    .split(/^(?= {2}- )/mu)
     .slice(1)
     .map((entry) => {
       // The first key of an entry follows its dash: it is read like the other keys.
-      const lines = entry.replace(/^ {2}- /, ' '.repeat(4)).split('\n')
+      const lines = entry.replace(/^ {2}- /u, ' '.repeat(4)).split('\n')
       const ecosystems = lines.flatMap(
-        (line) => /^ {4}package-ecosystem: (.*)$/.exec(line)?.[1] ?? []
+        (line) => /^ {4}package-ecosystem: (.*)$/u.exec(line)?.[1] ?? []
       )
       // Every `cooldown` of the entry: one that is written twice is not the rule it looks like.
       const cooldown = lines.flatMap((line, index) => {
-        if (!/^ {4}cooldown:$/.test(line)) {
+        if (!/^ {4}cooldown:$/u.test(line)) {
           return []
         }
         // A blank line does not end the `cooldown`: what follows it can still be part of it.
         const after = lines.slice(index + 1)
-        const end = after.findIndex((next) => next.trim() !== '' && !/^ {6}/.test(next))
+        const end = after.findIndex((next) => next.trim() !== '' && !/^ {6}/u.test(next))
         return (end === -1 ? after : after.slice(0, end))
           .map((next) => next.trim())
           .filter((next) => next !== '')
@@ -245,7 +245,7 @@ describe('the actions the workflows use', () => {
   const actions = readdirSync(workflowsPath)
     .flatMap((name) =>
       Array.from(
-        readFileSync(path.join(workflowsPath, name), 'utf8').matchAll(/^ *(?:- )?uses: (.*)$/gm),
+        readFileSync(path.join(workflowsPath, name), 'utf8').matchAll(/^ *(?:- )?uses: (.*)$/gmu),
         ([, action]) => action
       )
     )
@@ -254,7 +254,7 @@ describe('the actions the workflows use', () => {
   it('are each named by the hash of a commit, with the version in a comment', () => {
     // A tag (`actions/checkout@v7`) can be moved to other code by the owner of the action. The
     // comment tells a reader which version the hash is, and Dependabot updates it with the hash.
-    const named = /^[\w.-]+\/[\w./-]+@[\da-f]{40} # v\d+(?:\.\d+)*$/
+    const named = /^[\w.-]+\/[\w./-]+@[\da-f]{40} # v\d+(?:\.\d+)*$/u
 
     expect(actions).not.toHaveLength(0)
     expect(actions.filter((action) => !named.test(action))).toStrictEqual([])

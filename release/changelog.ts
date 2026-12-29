@@ -5,20 +5,20 @@
  */
 
 /** Matches a release version: `major.minor.patch`, digits only, without leading zeros. */
-const REGEX_RELEASE_VERSION = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/
+const REGEX_RELEASE_VERSION = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/u
 
 /**
  * Matches the heading of any version entry in `CHANGELOG.md`: a level 1 or 2 heading that
  * starts with a version as a link (`# [1.0.0](…)`, `## [1.0.1](…)`, `## [1.0.2 — 1.0.9](…)`).
  * Nothing else is taken for one, such as a `# [section]` line in a `.properties` example.
  */
-const REGEX_VERSION_HEADING = /^#{1,2} \[\d+\.\d+\.\d[^\]]*\]\(/
+const REGEX_VERSION_HEADING = /^#{1,2} \[\d+\.\d+\.\d[^\]]*\]\(/u
 
 /** The character some editors put at the start of a file, which is not part of its text. */
 export const BYTE_ORDER_MARK = String.fromCodePoint(0xfe_ff)
 
 /** Matches the compare link of a version entry heading, capturing its URL and its tag range. */
-const REGEX_COMPARE_LINK = /\]\((?<url>[^()\s]+\/compare\/(?<range>[^()\s/]+))\)/
+const REGEX_COMPARE_LINK = /\]\((?<url>[^()\s]+\/compare\/(?<range>[^()\s/]+))\)/u
 
 /** What a changelog entry is rendered from. */
 export type ChangelogEntryInput = {
@@ -94,7 +94,7 @@ export const resolveNextVersion = (currentVersion: string, request: string): str
   if (!isReleaseVersion(request)) {
     throw new Error(
       `🚨 "${request}" is not "major", "minor", "patch" or a plain major.minor.patch version` +
-        (isReleaseVersion(request.replace(/^v/i, ''))
+        (isReleaseVersion(request.replace(/^v/iu, ''))
           ? `: write it without its first letter, ${request.slice(1)}`
           : '')
     )
@@ -116,8 +116,8 @@ export const resolveNextVersion = (currentVersion: string, request: string): str
  *   a changelog entry is built on.
  */
 export const getRepositoryUrl = (packageRepositoryUrl: string): string => {
-  const repositoryUrl = packageRepositoryUrl.replace(/^git\+/, '').replace(/\.git$/, '')
-  if (!/^https:\/\/github\.com\/[^/\s]+\/[^/\s]+$/.test(repositoryUrl)) {
+  const repositoryUrl = packageRepositoryUrl.replace(/^git\+/u, '').replace(/\.git$/u, '')
+  if (!/^https:\/\/github\.com\/[^/\s]+\/[^/\s]+$/u.test(repositoryUrl)) {
     throw new Error(
       `🚨 the package.json "repository.url" (${packageRepositoryUrl}) is not an ` +
         `https://github.com/ repository URL`
@@ -138,8 +138,8 @@ export const cleanReleaseNotes = (notes: string): string =>
   (notes.startsWith(BYTE_ORDER_MARK) ? notes.slice(1) : notes)
     // Every form of line ending, a lone `\r` included: prettier would take one for the line
     // ending of the whole changelog, and rewrite every line of it.
-    .replaceAll(/\r\n?/g, '\n')
-    .replace(/^(?:[^\S\n]*\n)+/, '')
+    .replaceAll(/\r\n?/gu, '\n')
+    .replace(/^(?:[^\S\n]*\n)+/u, '')
     .trimEnd()
 
 /**
@@ -215,7 +215,7 @@ export const insertChangelogEntry = (changelog: string, version: string, entry: 
  * @throws If the changelog has no entry for the version.
  */
 const readEntry = (changelog: string, version: string): { heading: string; notes: string } => {
-  const lines = changelog.split(/\r?\n/)
+  const lines = changelog.split(/\r?\n/u)
   const headingIndexes = findVersionHeadings(lines)
   const headingIndex = headingIndexes.find((index) => isHeadingOfVersion(lines[index], version))
   if (headingIndex === undefined) {
@@ -227,7 +227,7 @@ const readEntry = (changelog: string, version: string): { heading: string; notes
     notes: lines
       .slice(headingIndex + 1, nextHeadingIndex)
       .join('\n')
-      .replace(/^(?:[^\S\n]*\n)+/, '')
+      .replace(/^(?:[^\S\n]*\n)+/u, '')
       .trimEnd(),
   }
 }
