@@ -34,7 +34,8 @@ const TYPESCRIPT_FILES = ['**/*.ts', '**/*.mts', '**/*.cts']
  *
  * 1. Cover the API in the downlevel catalog (see src/build-scripts/downlevel/README.md), or
  * 2. add the rule here with the decision documented (reverting any autofix), or
- * 3. keep the ES5-expressible form and suppress the single site with a justification.
+ * 3. keep the ES5-expressible form and suppress the single site with a justification (or turn
+ *    the rule off for a file that has many such sites, as for `unicorn/prefer-code-point`).
  *
  * Nothing is parked here preemptively. Every push a rule can make is immediately checked by a
  * precise counterpart: uncovered ES APIs fail the build's ES5 output gate; runtime-specific
@@ -46,7 +47,7 @@ const TYPESCRIPT_FILES = ['**/*.ts', '**/*.mts', '**/*.cts']
  * Rules disabled for project-wide *domain* reasons (rather than ES5 compatibility) do not
  * belong here either — this list is re-enabled as errors for non-shipped files, which only
  * makes sense for compatibility-driven exclusions. Domain preferences live with the other
- * unicorn overrides below (e.g. `unicorn/prefer-code-point`).
+ * unicorn overrides below.
  */
 const UNICORN_MODERN_API_RULES: string[] = []
 
@@ -517,16 +518,6 @@ export default defineConfig(
        */
       'unicorn/no-negated-condition': 'off',
       /**
-       * Code-unit (`charCodeAt`/`fromCharCode`) string handling is the domain-correct form
-       * for this project, everywhere: the `.properties` format is defined over UTF-16 code
-       * units (a Java `\uXXXX` escape is one code unit; an astral character is two escapes
-       * forming a surrogate pair), so code-point APIs would produce spec-invalid escapes.
-       * This is a domain preference, not an ES5-compatibility exclusion —
-       * `codePointAt`/`fromCodePoint` are downlevel-catalog-coverable if a genuine
-       * code-point use case ever appears (see src/build-scripts/downlevel/README.md).
-       */
-      'unicorn/prefer-code-point': 'off',
-      /**
        * Extracting nested-loop `break`/`continue` into functions adds call overhead and hurts
        * readability in the character-scanning parser hot paths (guarded by the benchmark suite).
        */
@@ -615,6 +606,21 @@ export default defineConfig(
     files: TYPESCRIPT_FILES.map((pattern) => `src/build-scripts/downlevel/${pattern}`),
     rules: {
       '@typescript-eslint/no-unsafe-class-instance-assignment': 'off',
+    },
+  },
+  // These four files read or write the format one UTF-16 code unit at a time, which is how Java
+  // defines it (a `\uXXXX` escape is one code unit), so they keep `charCodeAt`, and
+  // `fromCharCode` where an escape is read back. The code-point functions would give the same
+  // results here: every comparison is with a character of the Basic Multilingual Plane, and what
+  // is escaped is matched one code unit at a time. But `codePointAt` returns
+  // `number | undefined`, and both are ES2015 functions that the downlevel catalog does not
+  // rewrite: this is the third decision of the policy written on `UNICORN_MODERN_API_RULES`.
+  // The rule stays on everywhere else.
+  // @see https://github.com/sindresorhus/eslint-plugin-unicorn/blob/main/docs/rules/prefer-code-point.md
+  {
+    files: ['src/index.ts', 'src/escape/index.ts', 'src/parser/parse.ts', 'src/unescape/index.ts'],
+    rules: {
+      'unicorn/prefer-code-point': 'off',
     },
   },
   // Bundler integration plugins (shipped, but Node.js-context by nature: they run inside
