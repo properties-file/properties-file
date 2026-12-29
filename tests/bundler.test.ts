@@ -74,6 +74,8 @@ const isCommonJsWrapper = (value: unknown): value is CommonJsWrapper => typeof v
  * @param code - The CommonJS module source.
  *
  * @returns The module's exports.
+ *
+ * @throws Error if the code does not evaluate to a function.
  */
 const evaluateCommonJs = (code: string): Record<string, unknown> => {
   const wrapper: unknown = runInThisContext(`(function (exports, module) {${code}\n})`)
@@ -93,6 +95,8 @@ const evaluateCommonJs = (code: string): Record<string, unknown> => {
  *
  * @param moduleExports - The evaluated module's exports.
  * @param content - The `.properties` content the module was generated from.
+ *
+ * @throws Error if the module does not export a `properties` object.
  */
 const expectExportedProperties = (
   moduleExports: Record<string, unknown>,

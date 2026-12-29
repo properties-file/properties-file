@@ -39,6 +39,7 @@ const skipWhitespace = (string: string, pos: number, limit: number): number => {
     if (![CH_SPACE, CH_TAB, CH_FF].includes(charCode)) {
       break
     }
+    // eslint-disable-next-line no-param-reassign -- the parameter is the cursor: a variable of its own adds bytes to `getProperties`
     pos++
   }
   return pos

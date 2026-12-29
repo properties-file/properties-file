@@ -348,6 +348,8 @@ Examples:
  * @param arguments_ - The CLI arguments to parse.
  *
  * @returns The number of runs requested (defaults to 1).
+ *
+ * @throws CliError if the value of `--runs` is not a positive integer.
  */
 const parseRunsFlag = (arguments_: string[]): number => {
   const runsIndex = arguments_.indexOf('--runs')
@@ -375,6 +377,11 @@ const parseRunsFlag = (arguments_: string[]): number => {
  * 6. Average results across runs if `--runs` \> 1.
  * 7. Print results tables and comparison, save outputs to `.results/`.
  * 8. Exit with code 1 if regressions are detected.
+ *
+ * @throws CliError if there is no current build to measure, or if the value of `--runs` is not a
+ *   positive integer.
+ * @throws Error if the baseline cannot be found or loaded, or if `--strict` is given and a
+ *   regression is detected.
  */
 const main = async (): Promise<void> => {
   const arguments_ = process.argv.slice(2)

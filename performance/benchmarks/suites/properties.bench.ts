@@ -7,7 +7,7 @@ export type PropertiesModule = {
   /** Converts `.properties` content to a key-value pair object. */
   getProperties: (content: string | Buffer) => Record<string, string>
   /** The `Properties` class constructor. */
-  Properties: new (content: string) => { toObject(): Record<string, string> }
+  Properties: new (content: string) => { toObject: () => Record<string, string> }
 }
 
 /**

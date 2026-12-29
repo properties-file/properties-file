@@ -125,6 +125,8 @@ export type ComparisonOptions = {
  *
  * @returns The content of each file, by its path without the directory every path of a package
  *   archive starts with (`package/`).
+ *
+ * @throws Error if the archive has an entry in a form that is not supported.
  */
 export const readPackageArchive = (archive: Buffer): PackageFiles => {
   const tar = gunzipSync(archive)
@@ -396,6 +398,8 @@ export const compareWithPublishedPackage = (
    * @param packageSpecs - What to pack: nothing for the package of the repository.
    *
    * @returns The files of the package, or why it could not be packed.
+   *
+   * @throws Error if npm did not end in time, or if the archive it wrote cannot be read.
    */
   const pack = (directoryName: string, packageSpecs: string[]): PackageFiles | string => {
     const destinationPath = path.join(temporaryPath, directoryName)

@@ -65,7 +65,9 @@ describe.each(readers)('%s', (_name, read) => {
     const content = readFileSync('assets/tests/test-all.properties')
     const result = read(content)
 
-    const sortedEntries = Object.entries(result).toSorted(([a], [b]) => a.localeCompare(b))
+    const sortedEntries = Object.entries(result).toSorted(([left], [right]) =>
+      left.localeCompare(right)
+    )
 
     let output = ''
     for (const [key, value] of sortedEntries) {
