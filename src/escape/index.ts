@@ -23,10 +23,10 @@ export const escapeValue = (unescapedValue: string, escapeUnicode = false): stri
 }
 
 /** Pre-compiled regex for escaping without unicode expansion. */
-const REGEX_ESCAPE_NO_UNICODE = /[\s!#:=\\]/g
+const REGEX_ESCAPE_NO_UNICODE = /[\s!#:=\\]/gu
 
 /** Pre-compiled regex for escaping with unicode expansion. */
-// eslint-disable-next-line unicorn/prefer-unicode-code-point-escapes, no-control-regex -- `\u{...}` in a regex requires the ES2015 `u` flag, which would survive into the ES5 output; control characters are matched on purpose (escaping them is what this regex is for)
+// eslint-disable-next-line regexp/require-unicode-regexp, unicorn/prefer-unicode-code-point-escapes, no-control-regex -- no `u` flag (nor `\u{...}`, which needs it): the pattern matches each half of a character outside the Basic Multilingual Plane, to escape it on its own, and with the flag such a character would not match at all; control characters are matched on purpose (escaping them is what this regex is for)
 const REGEX_ESCAPE_UNICODE = /[\s!#:=\\\u0000-\u001F\u007F-\uFFFF]/g
 
 /**

@@ -20,12 +20,18 @@
  * `.entries()` result stored as an iterator instead of consumed immediately by a `for...of`; a
  * `for...of .entries()` index binding that isn't a plain identifier (a rest element or default
  * value there is meaningless, since `entries()` always yields exactly one index and one value
- * per iteration); and `replaceAll` with a RegExp search *literal* missing the `g` flag (native
+ * per iteration); `replaceAll` with a RegExp search *literal* missing the `g` flag (native
  * `replaceAll` always throws `TypeError` for this, so failing the build is strictly better than
- * shipping a call that always throws). See `CATALOG_RULE_ARRAY_ENTRIES_FOR_OF` and
- * `CATALOG_RULE_REPLACE_ALL` for the specific reasons.
+ * shipping a call that always throws); and a RegExp literal whose `u` flag is not proven to
+ * change nothing (the flag does not exist in ES5, and removing it must not change what the
+ * pattern does). See `CATALOG_RULE_ARRAY_ENTRIES_FOR_OF`, `CATALOG_RULE_REPLACE_ALL` and
+ * `CATALOG_RULE_REGEXP_UNICODE_FLAG` for the specific reasons.
  */
+import { RegExpParser, visitRegExpAST } from '@eslint-community/regexpp'
+import { isPotentiallyZeroLength, toUnicodeSet } from 'regexp-ast-analysis'
 import { Node, SyntaxKind } from 'ts-morph'
+
+import { isNormalizedError, noThrow } from '../../../utilities/no-throw'
 
 import {
   emitRequestedHelpers,
@@ -52,6 +58,7 @@ import {
 } from './helpers'
 
 import type { DownlevelHelperName } from './emitted-helpers'
+import type { AST } from '@eslint-community/regexpp'
 import type { Expression, SourceFile, VariableDeclarationList } from 'ts-morph'
 
 /**
@@ -1212,7 +1219,155 @@ const CATALOG_RULE_TO_SPLICED: CatalogRule = {
   },
 }
 
-/** Every downlevel catalog rule, in the order documented in the feature spec (#1 through #16). */
+// ---------------------------------------------------------------------------
+// #17 — a RegExp literal with the `u` flag → the same literal without the flag
+// ---------------------------------------------------------------------------
+
+/** The code units that are the two halves of a character outside the Basic Multilingual Plane. */
+const SURROGATE_CODE_UNITS = { min: 0xd8_00, max: 0xdf_ff }
+
+/**
+ * Tell why a RegExp literal may not behave the same once its `u` flag is removed, if anything
+ * says it may not. The flag is ES2015, so the build removes it, and that is only right for a
+ * pattern that matches the same without it. A pattern is taken as such when all of this holds,
+ * which leaves out patterns that would be fine, and none that would not:
+ *
+ * - It has no `i` flag, on the literal or on a group (`(?i:k)`): the two ways of matching do
+ *   not fold case alike (with the `u` flag, `k` also matches U+212A, and `s` U+017F). A group
+ *   that changes flags is refused whatever it changes.
+ * - It has no escape that exists with the flag only (`\u{FEFF}`, `\p{L}`), and no character
+ *   outside the Basic Multilingual Plane, or half of one: without the flag, such a character
+ *   is two.
+ * - Every class or escape that matches a character matches the same ones either way, and none
+ *   of them is half of a character outside the Basic Multilingual Plane. This leaves out `.`,
+ *   `\S` or `[^a]`, which match such a character whole with the flag and by halves without it.
+ * - Every match consumes at least one character. Matching starts again at every code unit
+ *   without the flag, and at every character with it: a pattern that can match nothing
+ *   (`/x?/g`, `/\B/`) may be found between the two halves of a character without the flag
+ *   only. A match that consumes a character cannot start there, since nothing matches a half.
+ *
+ * The sets of characters and the lengths of matches come from `regexp-ast-analysis`, which the
+ * rules of `eslint-plugin-regexp` are built on.
+ *
+ * @param literal - The text of the literal, as written.
+ * @param literalWithoutFlag - The text of the literal, without its `u` flag.
+ *
+ * @returns What the flag may change, or `undefined` when nothing says it changes anything.
+ *
+ * @throws When the literal is not a valid pattern, with the flag or without it.
+ */
+const getUnicodeFlagDependency = (
+  literal: string,
+  literalWithoutFlag: string
+): string | undefined => {
+  const parser = new RegExpParser()
+  const dependencies: string[] = []
+
+  // The pattern as written: what exists with the flag only.
+  const written = parser.parseLiteral(literal)
+  if (written.flags.ignoreCase) {
+    return 'the `i` flag does not fold case the same way with and without the `u` flag'
+  }
+  visitRegExpAST(written.pattern, {
+    onCharacterEnter: (node) => {
+      if (node.raw.startsWith(String.raw`\u{`)) {
+        dependencies.push(`\`${node.raw}\` is an escape with the flag only`)
+      } else if (
+        node.value > 0xff_ff ||
+        (node.value >= SURROGATE_CODE_UNITS.min && node.value <= SURROGATE_CODE_UNITS.max)
+      ) {
+        dependencies.push(
+          `\`${node.raw}\` is a character outside the Basic Multilingual Plane, or half of ` +
+            'one, and such a character is two without the flag'
+        )
+      }
+    },
+    onCharacterSetEnter: (node) => {
+      if (node.kind === 'property') {
+        dependencies.push(`\`${node.raw}\` is an escape with the flag only`)
+      }
+    },
+    onModifiersEnter: (node) => {
+      dependencies.push(`\`${node.parent.raw}\` changes flags inside the pattern`)
+    },
+  })
+  if (dependencies.length > 0) {
+    return dependencies.at(0)
+  }
+
+  // The pattern the build would ship: what it matches, read each way.
+  const { pattern, flags } = parser.parseLiteral(literalWithoutFlag)
+  const unicodeFlags = { ...flags, unicode: true }
+  /**
+   * Note a class or an escape that matches half of a character outside the Basic Multilingual
+   * Plane, or that does not match the same characters either way.
+   *
+   * @param node - A class or an escape that matches one character.
+   */
+  const checkCharacters = (node: AST.CharacterClass | AST.CharacterSet): void => {
+    const characters = toUnicodeSet(node, flags).chars
+    if (!characters.isDisjointWith(SURROGATE_CODE_UNITS)) {
+      dependencies.push(
+        `\`${node.raw}\` matches half of a character outside the Basic Multilingual Plane ` +
+          'without the flag, which nothing does with it'
+      )
+    } else if (
+      JSON.stringify(characters.ranges) !==
+      JSON.stringify(toUnicodeSet(node, unicodeFlags).chars.ranges)
+    ) {
+      dependencies.push(`\`${node.raw}\` does not match the same characters without the flag`)
+    }
+  }
+  visitRegExpAST(pattern, {
+    onCharacterClassEnter: checkCharacters,
+    onCharacterSetEnter: checkCharacters,
+  })
+  if (dependencies.length === 0 && isPotentiallyZeroLength(pattern.alternatives, flags)) {
+    dependencies.push(
+      'the pattern can match without consuming a character, and such a match may be found ' +
+        'between the two halves of a character outside the Basic Multilingual Plane without ' +
+        'the flag only'
+    )
+  }
+  return dependencies.at(0)
+}
+
+const CATALOG_RULE_REGEXP_UNICODE_FLAG: CatalogRule = {
+  id: '#17 RegExp u flag',
+  rewriteNext: (sourceFile) => {
+    for (const literal of sourceFile.getDescendantsOfKind(SyntaxKind.RegularExpressionLiteral)) {
+      const literalText = literal.getText()
+      const flagsStart = literalText.lastIndexOf('/') + 1
+      const flags = literalText.slice(flagsStart)
+      if (!flags.includes('u')) {
+        continue
+      }
+
+      const literalWithoutFlag = literalText.slice(0, flagsStart) + flags.replaceAll('u', '')
+      const dependency = noThrow(() => getUnicodeFlagDependency(literalText, literalWithoutFlag))
+      if (dependency !== undefined) {
+        return refuse(
+          literal,
+          'the `u` flag is ES2015, so it is removed from shipped patterns, and this one is ' +
+            'not proven to behave the same without it: ' +
+            (isNormalizedError(dependency)
+              ? `it could not be analysed (${dependency.message})`
+              : dependency),
+          'ES5 has the pattern without the flag only. Write it so that it matches the same ' +
+            'either way (`\\uFEFF` and not `\\u{FEFF}`, exempted from ' +
+            '`unicorn/prefer-unicode-code-point-escapes`), or write the pattern that is right ' +
+            'without the flag, remove the flag, and exempt the line from ' +
+            '`regexp/require-unicode-regexp` with the reason'
+        )
+      }
+      literal.replaceWithText(literalWithoutFlag)
+      return true
+    }
+    return false
+  },
+}
+
+/** Every downlevel catalog rule, in the order documented in the feature spec (#1 through #17). */
 export const CATALOG_RULES: readonly CatalogRule[] = [
   CATALOG_RULE_INCLUDES,
   CATALOG_RULE_STARTS_WITH,
@@ -1241,6 +1396,7 @@ export const CATALOG_RULES: readonly CatalogRule[] = [
   CATALOG_RULE_OBJECT_VALUES,
   CATALOG_RULE_OBJECT_ENTRIES,
   CATALOG_RULE_TO_SPLICED,
+  CATALOG_RULE_REGEXP_UNICODE_FLAG,
 ]
 
 /**

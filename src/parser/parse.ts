@@ -106,7 +106,7 @@ export const parseDocument = (content: string | Buffer): ParseResult => {
   // Split into physical lines. We preserve every line exactly as-is.
   // Note: we split from `start` to skip the BOM character.
   const rawContent = start > 0 ? source.slice(start) : source
-  const physicalLines: string[] = rawContent.split(/\r\n|\r|\n/)
+  const physicalLines: string[] = rawContent.split(/\r\n|\r|\n/u)
 
   const nodes: PropertiesNode[] = []
   let lineIndex = 0

@@ -14,7 +14,7 @@ const DEFAULT_SEPARATOR = '='
 const DEFAULT_COMMENT_DELIMITER = '#'
 
 /** Matches a line terminator: CRLF, bare CR, or bare LF. */
-const REGEX_NEWLINE = /\r\n|\r|\n/
+const REGEX_NEWLINE = /\r\n|\r|\n/u
 
 // ---------------------------------------------------------------------------
 // Editor option types
