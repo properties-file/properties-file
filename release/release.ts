@@ -392,7 +392,9 @@ export const release = (options: ReleaseOptions): string => {
     if (isDryRun) {
       return
     }
-    const result = runCommand(workspace, command, commandArguments, options.shouldStreamOutput)
+    const result = runCommand(workspace, command, commandArguments, {
+      shouldStreamOutput: options.shouldStreamOutput,
+    })
     if (!result.isSuccess) {
       throw new Error(`🚨 ${result.failure}`)
     }
@@ -488,8 +490,7 @@ export const release = (options: ReleaseOptions): string => {
       workspace,
       'npx',
       ['--no-install', 'prettier', '--stdin-filepath', 'CHANGELOG.md'],
-      false,
-      content
+      { input: content }
     )
     if (!formatted.isSuccess) {
       throw new Error(

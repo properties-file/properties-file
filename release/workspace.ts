@@ -43,6 +43,22 @@ export type CommandResult = {
   failure: string
 }
 
+/** How a command is run, when it is not the usual way. */
+type CommandOptions = {
+  /**
+   * Whether the command prints to the terminal instead of having its output captured (it is
+   * captured when left out).
+   */
+  shouldStreamOutput?: boolean
+  /** What the command reads on its standard input, when it reads something. */
+  input?: string
+  /**
+   * How many seconds the command can run before it is killed and fails. It runs as long as it
+   * takes when left out.
+   */
+  timeoutSeconds?: number
+}
+
 /** What the release commands read from `package.json`. */
 export type PackageManifest = {
   /** The name of the package. */
@@ -138,11 +154,8 @@ const describeSilentFailure = (
  * @param workspace - Where to run the command.
  * @param command - The executable.
  * @param commandArguments - Its arguments (passed as-is, without a shell).
- * @param shouldStreamOutput - Whether the command prints to the terminal instead of having its
- *   output captured.
- * @param input - What the command reads on its standard input, when it reads something.
- * @param timeoutSeconds - How many seconds the command can run before it is killed and fails.
- *   It runs as long as it takes when left out.
+ * @param options - How to run it, when it is not the usual way: its output captured, nothing
+ *   on its standard input and no limit on its time.
  *
  * @returns The outcome of the command.
  */
@@ -150,10 +163,9 @@ export const runCommand = (
   workspace: Workspace,
   command: string,
   commandArguments: string[],
-  shouldStreamOutput = false,
-  input?: string,
-  timeoutSeconds?: number
+  options: CommandOptions = {}
 ): CommandResult => {
+  const { shouldStreamOutput = false, input, timeoutSeconds } = options
   const outputMode = shouldStreamOutput ? 'inherit' : 'pipe'
   const result = spawnSync(command, commandArguments, {
     cwd: workspace.directoryPath,

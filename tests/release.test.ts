@@ -2573,9 +2573,7 @@ describe('comparison with the published package', () => {
       createWorkspace(repository.workPath, ENVIRONMENT),
       'properties-file-no-such-command',
       [],
-      false,
-      undefined,
-      5
+      { timeoutSeconds: 5 }
     )
 
     expect(result).toStrictEqual({
@@ -2633,10 +2631,17 @@ describe('comparison with the published package', () => {
     const stopped = "process.kill(process.pid,'SIGKILL');setInterval(()=>{},1000)"
     expect(run(stopped)).toBe(`\`node --eval ${stopped}\` failed: stopped by SIGKILL`)
 
-    // Nothing is captured from a command that prints to the terminal.
-    expect(runCommand(workspace, 'node', ['--eval', 'process.exitCode=2'], true).failure).toBe(
-      '`node --eval process.exitCode=2` failed: exit code 2'
-    )
+    // Nothing is captured from a command that prints to the terminal: its line shows in the
+    // output of the tests, and not in the failure.
+    const streamed = "console.log('printed-by-a-release-test');process.exitCode=2"
+    expect(
+      runCommand(workspace, 'node', ['--eval', streamed], { shouldStreamOutput: true })
+    ).toStrictEqual({
+      isSuccess: false,
+      isTimedOut: false,
+      output: '',
+      failure: `\`node --eval ${streamed}\` failed: exit code 2`,
+    })
   })
 
   it(
