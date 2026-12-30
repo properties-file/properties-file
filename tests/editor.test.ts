@@ -348,12 +348,6 @@ describe('PropertiesEditor', () => {
     expect(editor.format({ separatorChar: ':' })).toBe('  # note\n  a : 1\n\tb : two\nc : 3')
   })
 
-  it('update with escapeUnicode', () => {
-    const editor = new PropertiesEditor('key = \u{FC}')
-    editor.update('key', { escapeUnicode: true })
-    expect(editor.format().toLowerCase()).toContain(String.raw`\u00fc`)
-  })
-
   it('update escapes Unicode in the key and in the value only when asked to', () => {
     const plain = new PropertiesEditor('a = 1')
     plain.update('a', { newKey: '\u{FC}', newValue: '\u{E9}' })

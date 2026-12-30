@@ -2109,6 +2109,21 @@ describe('release', () => {
   )
 
   it(
+    'shows what its commands print in the terminal when asked to',
+    () => {
+      const repository = createRepository('node --eval "process.exit(1)"')
+
+      // This build fails without an error message: its failure has what the command printed
+      // when that was captured (npm prints the script it runs), and only its exit code when
+      // it went to the terminal. The two lines of npm show in the output of the tests.
+      expect(() => releaseIn(repository, 'patch', { shouldStreamOutput: true })).toThrow(
+        new Error('🚨 `npm run build` failed: exit code 1')
+      )
+    },
+    COMMAND_TIMEOUT
+  )
+
+  it(
     'stops when the build changes files, without committing them',
     () => {
       const repository = createRepository(
