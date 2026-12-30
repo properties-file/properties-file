@@ -2588,6 +2588,57 @@ describe('comparison with the published package', () => {
     })
   })
 
+  it('says how a command ended when it failed without an error message', () => {
+    // Without the variables that decide on colors: Jest sets `FORCE_COLOR` for its workers when
+    // it runs in a terminal, and Node.js then colors what a script prints (a number), and
+    // warns on its error output when `NO_COLOR` is set too.
+    const workspace = createWorkspace(TEMPORARY_ROOT, {
+      ...ENVIRONMENT,
+      FORCE_COLOR: undefined,
+      NO_COLOR: undefined,
+    })
+    /**
+     * Run a script with Node.js, and get how its failure is reported. The scripts that print
+     * end by themselves (`process.exitCode`), so that all they print is read.
+     *
+     * @param script - What `node --eval` runs.
+     *
+     * @returns The text that reports the failure of the command.
+     */
+    const run = (script: string): string =>
+      runCommand(workspace, 'node', ['--eval', script]).failure
+
+    expect(run('process.exitCode=3')).toBe('`node --eval process.exitCode=3` failed: exit code 3')
+
+    // Blank lines are not an output to show.
+    const blankLines = String.raw`console.log('\n');process.exitCode=4`
+    expect(run(blankLines)).toBe(`\`node --eval ${blankLines}\` failed: exit code 4`)
+
+    const twoLines = String.raw`console.log('one\ntwo');process.exitCode=1`
+    expect(run(twoLines)).toBe(
+      `\`node --eval ${twoLines}\` failed: exit code 1, after printing:\none\ntwo`
+    )
+
+    // Only the end of a long output is shown.
+    const twelveLines = 'for(const line of Array(12).keys())console.log(line);process.exitCode=1'
+    expect(run(twelveLines)).toBe(
+      `\`node --eval "${twelveLines}"\` failed: exit code 1, after printing:\n` +
+        '2\n3\n4\n5\n6\n7\n8\n9\n10\n11'
+    )
+
+    // What the command printed as errors is the reason, when there is one.
+    const withError = "console.log('out');console.error('reason');process.exitCode=1"
+    expect(run(withError)).toBe(`\`node --eval ${withError}\` failed: reason`)
+
+    const stopped = "process.kill(process.pid,'SIGKILL');setInterval(()=>{},1000)"
+    expect(run(stopped)).toBe(`\`node --eval ${stopped}\` failed: stopped by SIGKILL`)
+
+    // Nothing is captured from a command that prints to the terminal.
+    expect(runCommand(workspace, 'node', ['--eval', 'process.exitCode=2'], true).failure).toBe(
+      '`node --eval process.exitCode=2` failed: exit code 2'
+    )
+  })
+
   it(
     'stops an npm pack that does not end',
     () => {
