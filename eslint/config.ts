@@ -469,6 +469,13 @@ export default defineConfig(
       // names are left alone: they can come from a format or a library.
       // @see https://eslint.org/docs/latest/rules/id-length
       'id-length': ['error', { min: 2, properties: 'never', exceptions: ['_'] }],
+      // Off on purpose, and written here so that it stays off. A chain of conditional
+      // expressions gives a constant its value in one expression, and Prettier indents each
+      // level of a chain that does not fit on one line. The rule was tried: four of the seven
+      // places it reported became a `let` that an `if` sets again, and a value that cannot
+      // change is worth more than no nesting.
+      // @see https://eslint.org/docs/latest/rules/no-nested-ternary
+      'no-nested-ternary': 'off',
       // Checks members (classes, interfaces, types) and applies consistent ordering.
       // @see https://typescript-eslint.io/rules/member-ordering/
       '@typescript-eslint/member-ordering': [
@@ -496,7 +503,8 @@ export default defineConfig(
         'off',
       ],
       /**
-       * Avoids circular conflict between `unicorn/no-nested-ternary` and `prettier`.
+       * Avoids circular conflict between `unicorn/no-nested-ternary` and `prettier`. Nested
+       * conditional expressions are allowed in any case: see `no-nested-ternary` above.
        *
        * @see https://github.com/sindresorhus/eslint-plugin-unicorn/issues/2604
        */
