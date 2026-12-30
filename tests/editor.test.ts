@@ -354,6 +354,38 @@ describe('PropertiesEditor', () => {
     expect(editor.format().toLowerCase()).toContain(String.raw`\u00fc`)
   })
 
+  it('update escapes Unicode in the key and in the value only when asked to', () => {
+    const plain = new PropertiesEditor('a = 1')
+    plain.update('a', { newKey: '\u{FC}', newValue: '\u{E9}' })
+    expect(plain.format()).toBe('\u{FC} = \u{E9}')
+
+    const escaped = new PropertiesEditor('a = 1')
+    escaped.update('a', { newKey: '\u{FC}', newValue: '\u{E9}', escapeUnicode: true })
+    expect(escaped.format().toLowerCase()).toBe(String.raw`\u00fc = \u00e9`)
+
+    // Asked for with nothing else to change: the key and the value are escaped as they are.
+    const unchanged = new PropertiesEditor('\u{FC} = \u{E9}')
+    unchanged.update('\u{FC}', { escapeUnicode: true })
+    expect(unchanged.format().toLowerCase()).toBe(String.raw`\u00fc = \u00e9`)
+  })
+
+  it('update keeps the escaping of a key and of a value it is not given', () => {
+    // `A` and `B` written as Unicode escapes: escaping them again would give plain `A` and `B`.
+    const source = String.raw`\u0041 = \u0042`
+
+    const separator = new PropertiesEditor(source)
+    separator.update('A', { separator: ':' })
+    expect(separator.format()).toBe(String.raw`\u0041 : \u0042`)
+
+    const value = new PropertiesEditor(source)
+    value.update('A', { newValue: 'C' })
+    expect(value.format()).toBe(String.raw`\u0041 = C`)
+
+    const key = new PropertiesEditor(source)
+    key.update('A', { newKey: 'D' })
+    expect(key.format()).toBe(String.raw`D = \u0042`)
+  })
+
   it('update returns false for missing key', () => {
     const editor = new PropertiesEditor('a = 1')
     expect(editor.update('missing', { newValue: 'x' })).toBe(false)
