@@ -435,15 +435,15 @@ export class PropertiesEditor extends Properties {
     const newKey = options.newKey ?? existing.key
     const newValue = options.newValue ?? existing.value
     const shouldEscapeUnicode = options.escapeUnicode === true
-    const escapedKey = shouldEscapeUnicode
-      ? escapeKey(newKey, true)
-      : options.newKey !== undefined
-        ? escapeKey(newKey)
+    // A key or value that is not given keeps its escaping as written, unless Unicode
+    // escaping is asked for.
+    const escapedKey =
+      shouldEscapeUnicode || options.newKey !== undefined
+        ? escapeKey(newKey, shouldEscapeUnicode)
         : existing.escapedKey
-    const escapedValue = shouldEscapeUnicode
-      ? escapeValue(newValue, true)
-      : options.newValue !== undefined
-        ? escapeValue(newValue)
+    const escapedValue =
+      shouldEscapeUnicode || options.newValue !== undefined
+        ? escapeValue(newValue, shouldEscapeUnicode)
         : existing.escapedValue
 
     // Determine separator. When the option is not set, the original separator is kept as it
