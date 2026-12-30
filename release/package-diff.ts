@@ -425,9 +425,7 @@ export const compareWithPublishedPackage = (
         '--pack-destination',
         destinationPath,
       ],
-      false,
-      undefined,
-      timeoutSeconds
+      { timeoutSeconds }
     )
     if (result.isTimedOut) {
       // Not something to look into: the archive is usually written, and npm did not end. What

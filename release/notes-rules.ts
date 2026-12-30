@@ -684,22 +684,27 @@ export const readNotes = (
     return holder !== undefined && holder.indentation + 2 <= indentation ? holder.item : undefined
   }
 
+  /** The line that starts a list item, and where the item goes. */
+  type ItemStart = {
+    /** The list the item goes into. */
+    siblings: Item[]
+    /** How many spaces come before the "- " of the line. */
+    indentation: number
+    /** Where the line is in the notes (1 for the first line). */
+    lineNumber: number
+    /** The line, as it is written. */
+    line: string
+    /** What the line has after its "- ". */
+    itemText: string
+  }
+
   /**
    * Start a list item, and check what its first line says.
    *
-   * @param siblings - The list the item goes into.
-   * @param indentation - How many spaces come before its "- ".
-   * @param lineNumber - Where the line is in the notes (1 for the first line).
-   * @param line - The line, as it is written.
-   * @param itemText - What the line has after its "- ".
+   * @param start - The line that starts the item, and the list the item goes into.
    */
-  const startItem = (
-    siblings: Item[],
-    indentation: number,
-    lineNumber: number,
-    line: string,
-    itemText: string
-  ): void => {
+  const startItem = (start: ItemStart): void => {
+    const { siblings, indentation, lineNumber, line, itemText } = start
     const textLines = [itemText]
     textParts.push({ lines: textLines, lineNumber })
     const item: Item = { parts: [{ kind: 'text', lines: textLines }] }
@@ -759,22 +764,27 @@ export const readNotes = (
     }
   }
 
+  /** The line that opens a code block, and where the block goes. */
+  type CodeBlockStart = {
+    /** The item the block is under, or `undefined` when it is under none. */
+    holder: Item | undefined
+    /** How many spaces the line starts with. */
+    indentation: number
+    /** Where the line is in the notes (1 for the first line). */
+    lineNumber: number
+    /** The line, as it is written. */
+    line: string
+    /** The marks of the line, and what follows them. */
+    opening: Record<string, string>
+  }
+
   /**
    * Open a code block, and check the line that opens it.
    *
-   * @param holder - The item the block is under, or `undefined` when it is under none.
-   * @param indentation - How many spaces the line starts with.
-   * @param lineNumber - Where the line is in the notes (1 for the first line).
-   * @param line - The line, as it is written.
-   * @param opening - The marks of the line, and what follows them.
+   * @param start - The line that opens the block, and the item the block is under.
    */
-  const startCodeBlock = (
-    holder: Item | undefined,
-    indentation: number,
-    lineNumber: number,
-    line: string,
-    opening: Record<string, string>
-  ): void => {
+  const startCodeBlock = (start: CodeBlockStart): void => {
+    const { holder, indentation, lineNumber, line, opening } = start
     const codeLines: string[] = []
     const language = opening.language.trim()
     openCode = {
@@ -826,7 +836,13 @@ export const readNotes = (
           `in the notes: remove it. The only headings are ${headingList}.`
       )
     } else if (/^-(?:\s|$)/u.test(line)) {
-      startItem(items, 0, lineNumber, line, line.slice(1).trim())
+      startItem({
+        siblings: items,
+        indentation: 0,
+        lineNumber,
+        line,
+        itemText: line.slice(1).trim(),
+      })
     } else if (REGEX_OTHER_LIST_MARKER.test(line)) {
       addFormProblem(
         lineNumber,
@@ -895,7 +911,7 @@ export const readNotes = (
   ): void => {
     const opening = REGEX_CODE_OPENING.exec(content)?.groups
     if (opening !== undefined) {
-      startCodeBlock(findHolder(indentation), indentation, lineNumber, line, opening)
+      startCodeBlock({ holder: findHolder(indentation), indentation, lineNumber, line, opening })
     } else if (/^-(?:\s|$)/u.test(content)) {
       // An item under another one: the items that are indented as much or more are closed.
       while (openItems.length > 1 && (openItems.at(-1)?.indentation ?? 0) >= indentation) {
@@ -928,7 +944,7 @@ export const readNotes = (
       if (lastPart?.kind !== 'list') {
         parent.item.parts.push({ kind: 'list', items: siblings })
       }
-      startItem(siblings, indentation, lineNumber, line, content.slice(1).trim())
+      startItem({ siblings, indentation, lineNumber, line, itemText: content.slice(1).trim() })
     } else if (/^[*+]\s/u.test(content)) {
       addFormProblem(
         lineNumber,
@@ -1018,7 +1034,7 @@ export const readNotes = (
       // A code block that is under no item: it is read, so that its lines are not taken for
       // lines of the notes.
       openItems.length = 0
-      startCodeBlock(undefined, indentation, lineNumber, line, opening)
+      startCodeBlock({ holder: undefined, indentation, lineNumber, line, opening })
     } else if (section === undefined) {
       // Said once: every line before the first heading has the same problem.
       if (!seen.hasTextBeforeSections) {

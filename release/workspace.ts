@@ -43,6 +43,22 @@ export type CommandResult = {
   failure: string
 }
 
+/** How a command is run, when it is not the usual way. */
+type CommandOptions = {
+  /**
+   * Whether the command prints to the terminal instead of having its output captured (it is
+   * captured when left out).
+   */
+  shouldStreamOutput?: boolean
+  /** What the command reads on its standard input, when it reads something. */
+  input?: string
+  /**
+   * How many seconds the command can run before it is killed and fails. It runs as long as it
+   * takes when left out.
+   */
+  timeoutSeconds?: number
+}
+
 /** What the release commands read from `package.json`. */
 export type PackageManifest = {
   /** The name of the package. */
@@ -107,17 +123,39 @@ const MAXIMUM_OUTPUT_LENGTH = 512 * 1024 * 1024
 const readCapturedOutput = (capturedOutput: string | null | undefined): string =>
   capturedOutput ?? ''
 
+/** How many of the last lines a command printed are shown when it fails without an error. */
+const SILENT_FAILURE_OUTPUT_LINES = 10
+
+/**
+ * Say how a command ended when it failed without an error message, so that a failure is never
+ * reported without anything to go on. A script that npm runs fails that way: npm prints
+ * nothing itself, and the script may print its errors on its standard output (`tsc` does).
+ *
+ * @param status - The exit code of the command, or `null` when a signal stopped it.
+ * @param signal - The signal that stopped the command, or `null` when it ended by itself.
+ * @param output - What the command printed on its standard output, when it was captured.
+ *
+ * @returns The exit code or the signal, followed by the last lines of the output when there
+ *   are some.
+ */
+const describeSilentFailure = (
+  status: number | null,
+  signal: NodeJS.Signals | null,
+  output: string
+): string => {
+  const ending = signal === null ? `exit code ${String(status)}` : `stopped by ${signal}`
+  const lastLines = output.trim().split('\n').slice(-SILENT_FAILURE_OUTPUT_LINES).join('\n')
+  return lastLines === '' ? ending : `${ending}, after printing:\n${lastLines}`
+}
+
 /**
  * Run a command and wait for it.
  *
  * @param workspace - Where to run the command.
  * @param command - The executable.
  * @param commandArguments - Its arguments (passed as-is, without a shell).
- * @param shouldStreamOutput - Whether the command prints to the terminal instead of having its
- *   output captured.
- * @param input - What the command reads on its standard input, when it reads something.
- * @param timeoutSeconds - How many seconds the command can run before it is killed and fails.
- *   It runs as long as it takes when left out.
+ * @param options - How to run it, when it is not the usual way: its output captured, nothing
+ *   on its standard input and no limit on its time.
  *
  * @returns The outcome of the command.
  */
@@ -125,10 +163,9 @@ export const runCommand = (
   workspace: Workspace,
   command: string,
   commandArguments: string[],
-  shouldStreamOutput = false,
-  input?: string,
-  timeoutSeconds?: number
+  options: CommandOptions = {}
 ): CommandResult => {
+  const { shouldStreamOutput = false, input, timeoutSeconds } = options
   const outputMode = shouldStreamOutput ? 'inherit' : 'pipe'
   const result = spawnSync(command, commandArguments, {
     cwd: workspace.directoryPath,
@@ -149,6 +186,7 @@ export const runCommand = (
   const isSuccess = result.error === undefined && result.status === 0
   const output = readCapturedOutput(result.stdout)
   const errorOutput = readCapturedOutput(result.stderr)
+  const errorMessage = result.error?.message ?? errorOutput.trim()
   return {
     isSuccess,
     isTimedOut,
@@ -160,10 +198,10 @@ export const runCommand = (
           `\`${formatCommand(command, commandArguments)}\` failed`,
           isTimedOut && timeoutSeconds !== undefined
             ? `it did not end within ${String(timeoutSeconds)} seconds, and was stopped`
-            : (result.error?.message ?? errorOutput.trim()),
-        ]
-          .filter((part) => part !== '')
-          .join(': '),
+            : errorMessage === ''
+              ? describeSilentFailure(result.status, result.signal, output)
+              : errorMessage,
+        ].join(': '),
   }
 }
 

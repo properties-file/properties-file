@@ -476,22 +476,27 @@ export default defineConfig(
       // change is worth more than no nesting.
       // @see https://eslint.org/docs/latest/rules/no-nested-ternary
       'no-nested-ternary': 'off',
+      // No more than four parameters. The rule only counts them, like the four rules below,
+      // but the usual way to meet it changes how a call reads: values that are named, in
+      // place of values whose meaning is their position. It reported four functions when it
+      // was turned on. A call of one ended with `false, undefined, 5`, and a call of another
+      // had `true, isInLink` in its middle. All four now take an object that names such
+      // values.
+      // @see https://eslint.org/docs/latest/rules/max-params
+      'max-params': ['error', { max: 4 }],
       // Off on purpose, and written here so that they stay off. Each of these rules stops a
-      // function or a file at a count: of branches, of nested blocks, of parameters, of lines.
-      // A count does not say whether code is hard to change, and meeting one often means moving
-      // code: into functions used once, into an options object, into another file. They
-      // were tried (15, 3, 4, 400 and 80, blank lines and comments not counted). Close to half
-      // of what they reported was test code, mostly `describe` blocks, and nothing in the rest
-      // was judged worth rewriting. What a change breaks is for the tests, the benchmarks and
-      // the reviews to catch.
+      // function or a file at a count: of branches, of nested blocks, of lines. A count does
+      // not say whether code is hard to follow, and meeting one often means moving code: into
+      // functions used once, into another file. They were tried (15, 3, 400 and 80, blank
+      // lines and comments not counted). Close to half of what they reported was test code,
+      // mostly `describe` blocks, and nothing in the rest was judged worth rewriting. Whether
+      // code is hard to follow is for the reviews to judge.
       // @see https://eslint.org/docs/latest/rules/complexity
       // @see https://eslint.org/docs/latest/rules/max-depth
-      // @see https://eslint.org/docs/latest/rules/max-params
       // @see https://eslint.org/docs/latest/rules/max-lines
       // @see https://eslint.org/docs/latest/rules/max-lines-per-function
       complexity: 'off',
       'max-depth': 'off',
-      'max-params': 'off',
       'max-lines': 'off',
       'max-lines-per-function': 'off',
       // Checks members (classes, interfaces, types) and applies consistent ordering.
