@@ -476,14 +476,14 @@ export default defineConfig(
       // change is worth more than no nesting.
       // @see https://eslint.org/docs/latest/rules/no-nested-ternary
       'no-nested-ternary': 'off',
-      // No more than five parameters. The rule only counts them, like the four rules below,
-      // but the usual way to meet it changes how a call reads: options that are named, in
-      // place of values whose meaning is their position. It was tried at 4 and reported four
-      // functions. One had three optional parameters, and a call of it ended with
-      // `false, undefined, 5`: it now takes named options. The three others have five
-      // parameters that every call gives, and rewriting them was not judged worth it: hence 5.
+      // No more than four parameters. The rule only counts them, like the four rules below,
+      // but the usual way to meet it changes how a call reads: values that are named, in
+      // place of values whose meaning is their position. It reported four functions when it
+      // was turned on. A call of one ended with `false, undefined, 5`, and a call of another
+      // had `true, isInLink` in its middle. All four now take an object that names such
+      // values.
       // @see https://eslint.org/docs/latest/rules/max-params
-      'max-params': ['error', { max: 5 }],
+      'max-params': ['error', { max: 4 }],
       // Off on purpose, and written here so that they stay off. Each of these rules stops a
       // function or a file at a count: of branches, of nested blocks, of lines. A count does
       // not say whether code is hard to follow, and meeting one often means moving code: into

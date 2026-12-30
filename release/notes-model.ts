@@ -182,6 +182,14 @@ type InlineMemo = {
   failedLink: [Set<number>, Set<number>]
 }
 
+/** What the text being read is in, which decides the mark that closes it. */
+type InlineEnclosure = {
+  /** Whether it is bold text, which two asterisks close. */
+  isInBold: boolean
+  /** Whether it is the text of a link, which a bracket closes. */
+  isInLink: boolean
+}
+
 /** What reading text up to a closing mark gives. */
 type InlineReading = {
   /** What was read. */
@@ -399,8 +407,7 @@ const readWwwAddress = (text: string, index: number): string | undefined => {
  *
  * @param text - The text of an item, or of a part of one.
  * @param start - Where to read from.
- * @param isInBold - Whether what is read is bold text, which two asterisks close.
- * @param isInLink - Whether what is read is the text of a link, which a bracket closes.
+ * @param enclosure - What the text read is in: bold text, the text of a link, both or neither.
  * @param memo - Where tries to open bold text or a link are known to fail.
  *
  * @returns What was read, where reading stopped, and at which mark.
@@ -408,10 +415,10 @@ const readWwwAddress = (text: string, index: number): string | undefined => {
 const readInlineFrom = (
   text: string,
   start: number,
-  isInBold: boolean,
-  isInLink: boolean,
+  enclosure: InlineEnclosure,
   memo: InlineMemo
 ): InlineReading => {
+  const { isInBold, isInLink } = enclosure
   const inlines: Inline[] = []
   let literal = ''
   /** Put the text read so far, if any, with what was read. */
@@ -517,7 +524,7 @@ const readInlineFrom = (
             readWwwAddress(text, index + 2) !== undefined)
       )
     ) {
-      const bold = readInlineFrom(text, index + 2, true, isInLink, memo)
+      const bold = readInlineFrom(text, index + 2, { isInBold: true, isInLink }, memo)
       if (bold.closedBy === 'bold' && bold.inlines.length > 0) {
         flushLiteral()
         inlines.push({ kind: 'bold', content: bold.inlines })
@@ -532,7 +539,7 @@ const readInlineFrom = (
       !literal.endsWith('!') &&
       !memo.failedLink[isInBold ? 1 : 0].has(index)
     ) {
-      const link = readInlineFrom(text, index + 1, isInBold, true, memo)
+      const link = readInlineFrom(text, index + 1, { isInBold, isInLink: true }, memo)
       REGEX_LINK_ADDRESS.lastIndex = link.end + 1
       const linkAddress =
         link.closedBy === 'link' ? REGEX_LINK_ADDRESS.exec(text)?.groups?.url : undefined
@@ -570,10 +577,12 @@ const readInlineFrom = (
  * @returns What it is made of, in order.
  */
 const readInline = (text: string): Inline[] =>
-  readInlineFrom(text, 0, false, false, {
-    failedBold: [new Set(), new Set()],
-    failedLink: [new Set(), new Set()],
-  }).inlines
+  readInlineFrom(
+    text,
+    0,
+    { isInBold: false, isInLink: false },
+    { failedBold: [new Set(), new Set()], failedLink: [new Set(), new Set()] }
+  ).inlines
 
 /**
  * Find the addresses the text of an item has: those written as they are, and those links
